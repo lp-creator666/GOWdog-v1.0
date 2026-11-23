@@ -1,0 +1,148 @@
+# 单位约定：
+#   q_min_rad/q_max_rad、dq_max_joint_rad_s、q_margin_rad、joint_kp/kd、tau_total_max_joint、tracking_error_max_rad -> 关节侧
+#   kp_sdk/kd_sdk、tau_ff_max_rotor、tau_total_max_rotor -> 转子侧
+#   foot_kp/foot_kd -> N/m、N·s/m；joint_kp/joint_kd -> N·m/rad、N·m·s/rad
+#   kp_sdk/kd_sdk 是电机固件系数：范围 0–25.599，发送时乘 1280（不是 0–1，也不是 N·m/rad）
+#
+# 零点约定（2026-11-14 重建）：q=0 = 真机 CAD 装配姿态（true-mjcf 的 q=0，
+#   四足垫底面贴地、髋轴离地 0.2253m、大腿 3.1°/166.7°、小腿 -126.0°/-64.1°）。
+#   旧零点（两大腿水平、站姿需 q≈(-0.69,1.11)）已废弃。
+# 四条腿几何参数均来自 true-mjcf（真机整狗 STL 导出的 MJCF）的装配姿态。
+# 电机目前仍只有 FL 两台；其余 6 台按接线与标定补。标定前 zero_valid/limits_valid 为 false。
+
+schema_version: 1
+
+robot:
+  name: gow_dog
+  mass: 8.108                 # kg，真机 CAD 质量（base 6.8 + 4×0.327）
+  stand_height: 0.2253        # m，髋轴中心离地高度（CAD 装配姿态；机身底离地 0.1734）
+  loop_hz: 200                # 目标循环频率；8 台实测一轮后再定
+
+bus:
+  port: /dev/serial/by-id/usb-FTDI_USB__-__Serial_Converter_FTC15MUA-if03-port0
+  baud: 4000000
+  timeout_ms: 2               # 单台 sendRecv 超时；必须 < 控制周期（200Hz=5ms）
+  # 端口可被命令行覆盖；Orange Pi/小主机的 by-id 可能不同
+
+legs:
+  # alpha/beta 顺序 = [rear, front]；q=0 即装配姿态（两小腿夹角 ≈10°，足垫贴地）
+  - name: FL
+    hip_xz: [0.23513, 0.0]    # 髋轴投影 (x,z)，机身系；z 以髋轴为原点
+    L1: 0.135
+    L2: 0.260
+    Lf: 0.27841               # 膝→足垫中心距离
+    alpha_deg: [3.105, 166.749]
+    beta_deg:  [-126.000, -64.145]
+    gamma_deg: -123.342       # = beta[0] + 2.658（足垫在 rear 小腿上，前腿 δ>0）
+    axis_sign: [1, 1]
+    fk_branch: 1
+    ik_branch: [1, -1]
+    q_min_rad: [-1.57, -1.57] # CAD 估计 ±1.57；实机限位未实测
+    q_max_rad: [1.57, 1.57]
+    limits_valid: false
+    foot_y: 0.13791
+  - name: FR
+    hip_xz: [0.23538, 0.0]
+    L1: 0.135
+    L2: 0.260
+    Lf: 0.27855
+    alpha_deg: [3.037, 166.632]
+    beta_deg:  [-126.110, -64.281]
+    gamma_deg: -123.446
+    axis_sign: [-1, -1]
+    fk_branch: 1
+    ik_branch: [1, -1]
+    q_min_rad: [-1.57, -1.57]
+    q_max_rad: [1.57, 1.57]
+    limits_valid: false
+    foot_y: -0.13709
+  - name: RL
+    hip_xz: [-0.23537, 0.0]
+    L1: 0.135
+    L2: 0.260
+    Lf: 0.27855
+    alpha_deg: [176.963, 13.368]
+    beta_deg:  [-53.890, -115.719]
+    gamma_deg: -56.554        # = beta[0] - 2.664（后腿 δ<0）
+    axis_sign: [1, 1]
+    fk_branch: -1
+    ik_branch: [-1, 1]
+    q_min_rad: [-1.57, -1.57]
+    q_max_rad: [1.57, 1.57]
+    limits_valid: false
+    foot_y: 0.13709
+  - name: RR
+    hip_xz: [-0.23512, 0.0]
+    L1: 0.135
+    L2: 0.260
+    Lf: 0.27841
+    alpha_deg: [176.894, 13.251]
+    beta_deg:  [-54.000, -115.855]
+    gamma_deg: -56.658
+    axis_sign: [-1, -1]
+    fk_branch: -1
+    ik_branch: [-1, 1]
+    q_min_rad: [-1.57, -1.57]
+    q_max_rad: [1.57, 1.57]
+    limits_valid: false
+    foot_y: -0.13791
+
+motors:
+  - {slot: 0, id: 0, leg: FL, branch: 0, sign: 1,  gear: 6.33, zero: 0.0, zero_valid: false, kp_sdk: 0.45, kd_sdk: 0.02, tau_ff_max_rotor: 0.30}
+  - {slot: 1, id: 1, leg: FL, branch: 1, sign: -1, gear: 6.33, zero: 0.0, zero_valid: false, kp_sdk: 0.45, kd_sdk: 0.02, tau_ff_max_rotor: 0.30}
+  # slot = 总线/日志顺序；id = 设备 ID；sign = 电机安装方向（转子→关节，不是 leg.axis_sign）
+  # tau_ff_max_rotor=0.30 是整狗站立所需量级（单腿重力前馈约 0.25）；台架用 bench 的 0.05
+  # zero = 该腿模型零位对应的转子角；目前是占位，calib 后填并置 zero_valid=true
+  # 其他 6 台：slot/id/leg/branch/sign/zero 按接线与标定填
+
+bench:                        # 单腿台架；最终整狗不用
+  leg: FL
+  motor_slots: [0, 1]
+  tau_ff_max_rotor: 0.05      # 台架/悬空安全值；整狗用 motors 的 0.30
+  swing:
+    height: 0.045             # m
+    duration: 2.8             # s；前摆/回摆由 app 组合
+
+planning:
+  gait:                       # [预留] trot
+    period: 0.5               # s
+    duty: 0.5
+    lift: 0.04                # m
+    stride: 0.06              # m
+    leg_order: [FL, FR, RL, RR]
+    phase_offset: [0.0, 0.5, 0.5, 0.0]   # 对应 leg_order，避免数组顺序 bug
+
+control:
+  leg:
+    mode: joint_pos           # joint_pos | foot_impedance | foot_force | damping
+    joint_kp: 20.0            # 软件关节 PD（仿真/力矩模式），N·m/rad
+    joint_kd: 1.0             # N·m·s/rad
+    foot_kp: 800.0            # 任务空间阻抗，N/m；与 2.5N·m 总限一起看，误差 >1cm 会接近饱和
+    foot_kd: 20.0             # N·s/m
+  body:                       # [预留] 站立/步态
+    height_kp: 2000.0         # N/m
+    height_kd: 100.0          # N·s/m
+    attitude_kp: 200.0        # N·m/rad
+    attitude_kd: 20.0         # N·m·s/rad
+
+imu:
+  enabled: false              # 当前台架无 IMU；M3 装好后改 true
+  model: none                 # bno085 / icm42688 / ...
+  rate_hz: 200
+  mount_pos: [0.0, 0.0, 0.0]  # 机身系；装好后填
+  mount_euler_deg: [0.0, 0.0, 0.0]
+
+safety:
+  q_margin_rad: 0.05          # rad，关节侧
+  dq_max_joint_rad_s: 1.0     # rad/s；旧调试为转子 4rad/s≈0.63，台架先用 1.0
+  tau_total_max_joint: 2.5    # N·m，示例值；单腿台架可收紧
+  tau_total_max_rotor: 0.40   # N·m；≈2.5/6.33，与关节限一致
+  kp_sdk_max: 0.60            # 旧调试上限；按实测放宽
+  kd_sdk_max: 0.02
+  temp_max: 60                # ℃；手册 90℃ 保护，软件更保守
+  tracking_error_max_rad: 0.2 # rad，关节侧；旧转子 1.2rad≈0.19
+  loop_deadline_ms: 10        # 超时进 Fault；= 2 个控制周期（200Hz=5ms）
+
+logging:
+  path: logs/                 # 相对当前工作目录；启动时打印绝对路径
+  every_cycle: true

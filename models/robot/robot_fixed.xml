@@ -1,0 +1,178 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mujoco model="generated_robot">
+  <compiler angle="radian" eulerseq="xyz" autolimits="true"/>
+  <!--
+    零点 = 真机 CAD 装配姿态（true-mjcf 的 q=0，2026-11-14 重建）：
+      - 四足垫底面 z=-0.223473 贴地，大腿 3.105°/166.749°(前链)，小腿 -126.000°/-64.145°
+      - 关节 q=0 即该站姿；joint range ±1.57 为 CAD 估计，真机限位未实测
+      - 质量/惯量取自 true-mjcf：base 6.8kg / thigh 0.092 / calf_rear 0.092 / calf_front 0.051，整机 8.108kg
+      - 四个足端 site 位于真机足垫中心（knee→pad 约 0.2784/0.2786）
+      - 注意：本模型 mesh 的足垫底面比真机低约 10mm（jianmo 导出与真机 CAD 的差异），仿真接触别直接拿 mesh 底当脚底
+      - 执行器只保留 FL 两个大腿；keyframe "stand" 全零 = 贴地站姿
+  -->
+  <asset>
+    <mesh name="part_001_solid_001" file="meshes/part_001_solid_001.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="part_003_solid_003" file="meshes/part_003_solid_003.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="part_004_solid_004" file="meshes/part_004_solid_004.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="part_002_solid_002" file="meshes/part_002_solid_002.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="part_005_solid_005" file="meshes/part_005_solid_005.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="part_006_solid_006" file="meshes/part_006_solid_006.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="part_013_solid_013" file="meshes/part_013_solid_013.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="part_012_solid_012" file="meshes/part_012_solid_012.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="part_014_solid_014" file="meshes/part_014_solid_014.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="part_015_solid_015" file="meshes/part_015_solid_015.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="part_021_solid_021" file="meshes/part_021_solid_021.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="part_018_solid_018" file="meshes/part_018_solid_018.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="part_017_solid_017" file="meshes/part_017_solid_017.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="part_020_solid_020" file="meshes/part_020_solid_020.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="part_019_solid_019" file="meshes/part_019_solid_019.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="part_009_solid_009" file="meshes/part_009_solid_009.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="part_016_solid_016" file="meshes/part_016_solid_016.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="part_010_solid_010" file="meshes/part_010_solid_010.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="part_007_solid_007" file="meshes/part_007_solid_007.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="part_008_solid_008" file="meshes/part_008_solid_008.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="part_011_solid_011" file="meshes/part_011_solid_011.stl" scale="0.001 0.001 0.001"/>
+  </asset>
+  <worldbody>
+    <body name="base_link" pos="0 0 0">
+      <inertial pos="0 0 0" mass="6.8" quat="1 0 0 0" diaginertia="0.16305035 0.26628574 0.41724454"/>
+      <geom name="base_link_mesh_1" type="mesh" mesh="part_001_solid_001" pos="0 0.11507698 -0.16332698" euler="0 0 0" group="1"/>
+      <body name="RR_thigh_rear" pos="-0.23525 -0.12755 0" quat="0.68229894 0.682298922 0.185656048 -0.185656053">
+        <joint name="RR_thigh_rear_joint" type="hinge" pos="0 0 0" axis="0 0 1" range="-1.57 1.57" limited="true" actuatorfrcrange="-10 10" actuatorfrclimited="true"/>
+        <inertial pos="-0.059961272 -0.030998322 0.010000003" mass="0.092" quat="0.97167771 0 0 0.23631004" diaginertia="2.0107707e-05 0.00023586427 0.00024554594"/>
+        <geom name="RR_thigh_rear_mesh_1" type="mesh" mesh="part_003_solid_003" pos="0.23525 -0.16332698 -0.24262698" euler="-1.5707963 0 0" group="1"/>
+        <body name="RR_calf_rear" pos="-0.11992254 -0.061996643 0.02" quat="0.938940537 -6.67611828e-25 -5.57490289e-25 0.344079451">
+          <joint name="RR_calf_rear_joint" type="hinge" pos="0 0 0" axis="0 0 1" range="-1.57 1.57" limited="true" actuatorfrcrange="-10 10" actuatorfrclimited="true"/>
+          <inertial pos="0.099437799 -0.20215295 -0.0099999969" mass="0.092" quat="0.97399122 0 0 0.22658577" diaginertia="0.00071802712 1.9320871e-05 0.0007224595"/>
+          <site name="closure_001_b_site" type="sphere" pos="0.11476013 -0.23330262 0.0189" quat="0.70710678 -0.70710678 -0 0" size="0.003" rgba="0.2 0.8 1 0" group="3"/>
+          <geom name="RR_calf_rear_mesh_1" type="mesh" mesh="part_004_solid_004" pos="0.35517254 -0.10133034 -0.26262698" euler="-1.5707963 0 0" group="1"/>
+          <geom name="RR_calf_rear_mesh_2" type="mesh" mesh="part_002_solid_002" pos="0.35517254 -0.10133034 -0.26262698" euler="-1.5707963 0 0" group="1"/>
+          <site name="RR_foot_contact_ref" type="sphere" pos="0.111601389 -0.253502576 -0.00964000591" size="0.006" rgba="1 0.2 0.1 1" group="1"/>
+        </body>
+      </body>
+      <body name="RR_thigh_front" pos="-0.23525 -0.14755 0" quat="0.658823579 0.658823561 -0.256810245 0.256810252">
+        <joint name="RR_thigh_front_joint" type="hinge" pos="0 0 0" axis="0 0 1" range="-1.57 1.57" limited="true" actuatorfrcrange="-10 10" actuatorfrclimited="true"/>
+        <inertial pos="0.058841137 -0.033075221 0.023399997" mass="0.092" quat="0.96739872 0 0 -0.25325819" diaginertia="2.0107707e-05 0.00023586427 0.00024554594"/>
+        <geom name="RR_thigh_front_mesh_1" type="mesh" mesh="part_005_solid_005" pos="0.23525 -0.16332698 -0.26262698" euler="-1.5707963 0 0" group="1"/>
+        <body name="RR_calf_front" pos="0.11768228 -0.066150444 0.0234" quat="0.938940537 6.42608646e-25 4.33603558e-25 -0.344079449">
+          <joint name="RR_calf_front_joint" type="hinge" pos="0 0 0" axis="0 0 1" range="-1.57 1.57" limited="true" actuatorfrcrange="-10 10" actuatorfrclimited="true"/>
+          <inertial pos="-0.061422348 -0.11457441 -3.0517582e-09" mass="0.051" quat="0.96988185 0 0 -0.24357584" diaginertia="0.00039046743 2.6699799e-06 0.00039234913"/>
+          <site name="closure_001_a_site" type="sphere" pos="-0.12284469 -0.22914882 -0.0045" quat="0.70710678 -0.70710678 -0 0" size="0.003" rgba="0.2 0.8 1 0" group="3"/>
+          <geom name="RR_calf_front_mesh_1" type="mesh" mesh="part_006_solid_006" pos="0.11756772 -0.097176536 -0.28602698" euler="-1.5707963 0 0" group="1"/>
+        </body>
+      </body>
+      <body name="FR_thigh_front" pos="0.23525 -0.12015 0" quat="0.560471835 0.56047182 0.431127969 -0.431127981">
+        <joint name="FR_thigh_front_joint" type="hinge" pos="0 0 0" axis="0 0 1" range="-1.57 1.57" limited="true" actuatorfrcrange="-10 10" actuatorfrclimited="true"/>
+        <inertial pos="-0.031929727 -0.059470519 0.050799997" mass="0.092" quat="0.96980532 0 0 -0.24388038" diaginertia="0.00023586427 2.0107707e-05 0.00024554594"/>
+        <geom name="FR_thigh_front_mesh_1" type="mesh" mesh="part_013_solid_013" pos="-0.23525 -0.16332698 -0.23522698" euler="-1.5707963 0 0" group="1"/>
+        <body name="FR_calf_front" pos="-0.063859455 -0.11894104 0.0508" quat="0.852068617 2.63554609e-24 7.12924699e-25 0.523430102">
+          <joint name="FR_calf_front_joint" type="hinge" pos="0 0 0" axis="0 0 1" range="-1.57 1.57" limited="true" actuatorfrcrange="-10 10" actuatorfrclimited="true"/>
+          <inertial pos="0.079626178 -0.10276029 -3.051758e-09" mass="0.051" quat="0.94616691 0 0 0.32367912" diaginertia="0.00039046743 2.6699799e-06 0.00039234913"/>
+          <site name="closure_004_a_site" type="sphere" pos="0.15925233 -0.20552055 0" quat="0.70710678 -0.70710678 -0 0" size="0.003" rgba="0.2 0.8 1 0" group="3"/>
+          <geom name="FR_calf_front_mesh_1" type="mesh" mesh="part_016_solid_016" pos="-0.17139054 -0.044385945 -0.28602698" euler="-1.5707963 0 0" group="1"/>
+        </body>
+      </body>
+      <body name="FR_thigh_rear" pos="0.23525 -0.12755 0" quat="0.679648993 0.679648975 -0.195133947 0.195133952">
+        <joint name="FR_thigh_rear_joint" type="hinge" pos="0 0 0" axis="0 0 1" range="-1.57 1.57" limited="true" actuatorfrcrange="-10 10" actuatorfrclimited="true"/>
+        <inertial pos="0.059035924 -0.032726289 0.010000003" mass="0.092" quat="0.96814416 0 0 -0.25039344" diaginertia="2.0107707e-05 0.00023586427 0.00024554594"/>
+        <geom name="FR_thigh_rear_mesh_1" type="mesh" mesh="part_012_solid_012" pos="-0.23525 -0.16332698 -0.24262698" euler="-1.5707963 0 0" group="1"/>
+        <body name="FR_calf_rear" pos="0.11807184 -0.06545258 0" quat="0.852068629 2.50282072e-25 7.88767741e-25 -0.523430082">
+          <joint name="FR_calf_rear_joint" type="hinge" pos="0 0 0" axis="0 0 1" range="-1.57 1.57" limited="true" actuatorfrcrange="-10 10" actuatorfrclimited="true"/>
+          <inertial pos="-0.019650956 -0.22442712 0.010000003" mass="0.092" quat="0.99904667 0 0 -0.04365501" diaginertia="0.00071802712 1.9320871e-05 0.0007224595"/>
+          <site name="closure_004_b_site" type="sphere" pos="-0.022678969 -0.259009 0.0434" quat="0.70710678 -0.70710678 -0 0" size="0.003" rgba="0.2 0.8 1 0" group="3"/>
+          <geom name="FR_calf_rear_mesh_1" type="mesh" mesh="part_014_solid_014" pos="-0.35332184 -0.0978744 -0.24262698" euler="-1.5707963 0 0" group="1"/>
+          <geom name="FR_calf_rear_mesh_2" type="mesh" mesh="part_015_solid_015" pos="-0.35332184 -0.0978744 -0.24262698" euler="-1.5707963 0 0" group="1"/>
+          <site name="FR_foot_contact_ref" type="sphere" pos="-0.0122905114 -0.276710508 0.0095399941" size="0.006" rgba="1 0.2 0.1 1" group="1"/>
+        </body>
+      </body>
+      <body name="FL_thigh_rear" pos="0.23525 0.12015 0" quat="0.658861838 -0.65886182 -0.256712073 -0.25671208">
+        <joint name="FL_thigh_rear_joint" type="hinge" pos="0 0 0" axis="0 0 1" range="-1.57 1.57" limited="true" actuatorfrcrange="-10 10" actuatorfrclimited="true"/>
+        <inertial pos="0.052107339 0.04290775 0.017400003" mass="0.092" quat="0.94126527 0 0 0.33766803" diaginertia="2.0107707e-05 0.00023586427 0.00024554594"/>
+        <geom name="FL_thigh_rear_mesh_1" type="mesh" mesh="part_021_solid_021" pos="-0.23525 0.16332698 -0.0050730194" euler="1.5707963 0 0" group="1"/>
+        <body name="FL_calf_rear" pos="0.10421468 0.085815499 0.0274" quat="0.810859075 -1.02560791e-24 1.74936132e-24 0.585241456">
+          <joint name="FL_calf_rear_joint" type="hinge" pos="0 0 0" axis="0 0 1" range="-1.57 1.57" limited="true" actuatorfrcrange="-10 10" actuatorfrclimited="true"/>
+          <inertial pos="-0.027201606 0.22363757 -0.0099999969" mass="0.092" quat="0.99816929 0 0 0.060482043" diaginertia="0.00071802712 1.9320871e-05 0.0007224595"/>
+          <site name="closure_003_a_site" type="sphere" pos="-0.031393091 0.2580978 0.0189" quat="0.70710678 0.70710678 -0 -0" size="0.003" rgba="0.2 0.8 1 0" group="3"/>
+          <site name="FL_foot_contact_ref" type="sphere" pos="-0.0217475535 0.276123928 -0.0096400061" size="0.006" rgba="1 0.2 0.1 1" group="1"/>
+          <geom name="FL_calf_rear_mesh_1" type="mesh" mesh="part_018_solid_018" pos="-0.33946468 0.077511482 -0.032473019" euler="1.5707963 0 0" group="1"/>
+          <geom name="FL_calf_rear_mesh_2" type="mesh" mesh="part_017_solid_017" pos="-0.33946468 0.077511482 -0.032473019" euler="1.5707963 0 0" group="1"/>
+        </body>
+      </body>
+      <body name="FL_thigh_front" pos="0.23525 0.12755 0" quat="0.554799739 -0.554799724 0.438403071 0.438403083">
+        <joint name="FL_thigh_front_joint" type="hinge" pos="0 0 0" axis="0 0 1" range="-1.57 1.57" limited="true" actuatorfrcrange="-10 10" actuatorfrclimited="true"/>
+        <inertial pos="-0.030244147 0.060345191 0.043399997" mass="0.092" quat="0.97313996 0 0 0.23021428" diaginertia="0.00023586427 2.0107707e-05 0.00024554594"/>
+        <geom name="FL_thigh_front_mesh_1" type="mesh" mesh="part_020_solid_020" pos="-0.23525 0.16332698 -0.012473019" euler="1.5707963 0 0" group="1"/>
+        <body name="FL_calf_front" pos="-0.060488295 0.12069037 0.0434" quat="0.810859094 -1.62881873e-25 1.77924786e-24 -0.585241429">
+          <joint name="FL_calf_front_joint" type="hinge" pos="0 0 0" axis="0 0 1" range="-1.57 1.57" limited="true" actuatorfrcrange="-10 10" actuatorfrclimited="true"/>
+          <inertial pos="0.066654944 0.11161146 -3.0517576e-09" mass="0.051" quat="0.96398903 0 0 -0.26594201" diaginertia="0.00039046743 2.6699799e-06 0.00039234913"/>
+          <site name="closure_003_b_site" type="sphere" pos="0.13330989 0.22322292 -0.0045" quat="0.70710678 0.70710678 -0 -0" size="0.003" rgba="0.2 0.8 1 0" group="3"/>
+          <geom name="FL_calf_front_mesh_1" type="mesh" mesh="part_019_solid_019" pos="-0.17476171 0.042636607 -0.055873019" euler="1.5707963 0 0" group="1"/>
+        </body>
+      </body>
+      <body name="RL_thigh_front" pos="-0.23525 0.12015 0" quat="0.635222514 -0.635222497 -0.310632203 -0.310632211">
+        <joint name="RL_thigh_front_joint" type="hinge" pos="0 0 0" axis="0 0 1" range="-1.57 1.57" limited="true" actuatorfrcrange="-10 10" actuatorfrclimited="true"/>
+        <inertial pos="0.052641843 0.042250284 0.050799997" mass="0.092" quat="0.94336609 0 0 0.33175357" diaginertia="2.0107707e-05 0.00023586427 0.00024554594"/>
+        <geom name="RL_thigh_front_mesh_1" type="mesh" mesh="part_009_solid_009" pos="0.23525 0.16332698 -0.0050730194" euler="1.5707963 0 0" group="1"/>
+        <body name="RL_calf_front" pos="0.10528368 0.084500567 0.0508" quat="0.907135773 -9.18093181e-25 2.35088846e-24 0.420838079">
+          <joint name="RL_calf_front_joint" type="hinge" pos="0 0 0" axis="0 0 1" range="-1.57 1.57" limited="true" actuatorfrcrange="-10 10" actuatorfrclimited="true"/>
+          <inertial pos="-0.061237946 0.11467307 -3.0517578e-09" mass="0.051" quat="0.97007746 0 0 0.24279563" diaginertia="0.00039046743 2.6699799e-06 0.00039234913"/>
+          <site name="closure_005_a_site" type="sphere" pos="-0.12247589 0.22934615 0" quat="0.70710678 0.70710678 -0 -0" size="0.003" rgba="0.2 0.8 1 0" group="3"/>
+          <geom name="RL_calf_front_mesh_1" type="mesh" mesh="part_010_solid_010" pos="0.12996632 0.078826414 -0.055873019" euler="1.5707963 0 0" group="1"/>
+        </body>
+      </body>
+      <body name="RL_thigh_rear" pos="-0.23525 0.12755 0" quat="0.673414405 -0.673414387 0.215668844 0.21566885">
+        <joint name="RL_thigh_rear_joint" type="hinge" pos="0 0 0" axis="0 0 1" range="-1.57 1.57" limited="true" actuatorfrcrange="-10 10" actuatorfrclimited="true"/>
+        <inertial pos="-0.056941868 0.036247394 0.010000003" mass="0.092" quat="0.96009979 0 0 -0.27965762" diaginertia="2.0107707e-05 0.00023586427 0.00024554594"/>
+        <geom name="RL_thigh_rear_mesh_1" type="mesh" mesh="part_007_solid_007" pos="0.23525 0.16332698 -0.012473019" euler="1.5707963 0 0" group="1"/>
+        <body name="RL_calf_rear" pos="-0.11388373 0.072494794 0.02" quat="0.907135779 -1.18613008e-24 -1.42478087e-26 -0.420838067">
+          <joint name="RL_calf_rear_joint" type="hinge" pos="0 0 0" axis="0 0 1" range="-1.57 1.57" limited="true" actuatorfrcrange="-10 10" actuatorfrclimited="true"/>
+          <inertial pos="0.083781645 0.20912754 -0.0099999969" mass="0.092" quat="0.98190545 0 0 -0.18937184" diaginertia="0.00071802712 1.9320871e-05 0.0007224595"/>
+          <site name="closure_005_b_site" type="sphere" pos="0.096691524 0.24135192 0.0234" quat="0.70710678 0.70710678 -0 -0" size="0.003" rgba="0.2 0.8 1 0" group="3"/>
+          <geom name="RL_calf_rear_mesh_1" type="mesh" mesh="part_008_solid_008" pos="0.34913373 0.090832187 -0.032473019" euler="1.5707963 0 0" group="1"/>
+          <geom name="RL_calf_rear_mesh_2" type="mesh" mesh="part_011_solid_011" pos="0.34913373 0.090832187 -0.032473019" euler="1.5707963 0 0" group="1"/>
+          <site name="RL_foot_contact_ref" type="sphere" pos="0.0918725547 0.26130288 -0.010460006" size="0.006" rgba="1 0.2 0.1 1" group="1"/>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <equality>
+    <connect name="closure_001" solref="0.004 1" solimp="0.99 0.999 0.0001 0.5 2" site1="closure_001_a_site" site2="closure_001_b_site"/>
+    <connect name="closure_003" solref="0.004 1" solimp="0.99 0.999 0.0001 0.5 2" site1="closure_003_a_site" site2="closure_003_b_site"/>
+    <connect name="closure_004" solref="0.004 1" solimp="0.99 0.999 0.0001 0.5 2" site1="closure_004_a_site" site2="closure_004_b_site"/>
+    <connect name="closure_005" solref="0.004 1" solimp="0.99 0.999 0.0001 0.5 2" site1="closure_005_a_site" site2="closure_005_b_site"/>
+  </equality>
+  <actuator>
+    <position name="FL_M1"
+              joint="FL_thigh_rear_joint"
+              kp="20" kv="1"
+              ctrllimited="true" ctrlrange="-1.57 1.57"
+              forcelimited="true" forcerange="-2 2"/>
+
+    <position name="FL_M2"
+              joint="FL_thigh_front_joint"
+              kp="20" kv="1"
+              ctrllimited="true" ctrlrange="-1.57 1.57"
+              forcelimited="true" forcerange="-2 2"/>
+              
+    <motor name="FL_M1_tau"
+           joint="FL_thigh_rear_joint"
+           gear="1"
+           ctrllimited="true"
+           ctrlrange="-2 2"
+           forcelimited="true"
+           forcerange="-2 2"/>
+
+    <motor name="FL_M2_tau"
+           joint="FL_thigh_front_joint"
+           gear="1"
+           ctrllimited="true"
+           ctrlrange="-2 2"
+           forcelimited="true"
+           forcerange="-2 2"/>
+  </actuator>
+  <keyframe>
+    <key name="stand"
+         qpos="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"
+         ctrl="0 0"/>
+  </keyframe>
+</mujoco>

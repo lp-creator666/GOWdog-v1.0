@@ -1,0 +1,962 @@
+{
+  "schema": "stackforce.robot-semantics.v1",
+  "integration_status": "pending_simready_integration",
+  "model_id": "generated_robot",
+  "entry": "robot.xml",
+  "files": [
+    {
+      "path": "meshes/part_001_solid_001.stl",
+      "sha256": "45e2a7911cd23ea4e4b1279390b6eddee388165285d2b19c85e2ee94b2351fbb"
+    },
+    {
+      "path": "meshes/part_003_solid_003.stl",
+      "sha256": "90859e2765e8eda7a67702feb87cfbdbb6a857be6e9edd25f0203e5820df46e5"
+    },
+    {
+      "path": "meshes/part_004_solid_004.stl",
+      "sha256": "287b329814917e7d77e98f4d057960415060ee7e3980b15b55f8687f9912af5a"
+    },
+    {
+      "path": "meshes/part_002_solid_002.stl",
+      "sha256": "47c919716f05d0e9d5b1830682999ce7225368bdb064dd85536797144725f945"
+    },
+    {
+      "path": "meshes/part_005_solid_005.stl",
+      "sha256": "f0a0e1a8586199d582d3e9e1fbe56f4dd8e373086cd1f2cb4a1b39d3f269f95b"
+    },
+    {
+      "path": "meshes/part_006_solid_006.stl",
+      "sha256": "7082ac82482cff3f67cde315215e526f78fefedcb3b72fec5af95449b91453f4"
+    },
+    {
+      "path": "meshes/part_013_solid_013.stl",
+      "sha256": "14d9da8b1177c502261ad9431b042a0b9814f1fd67375591cc466cc000ee34c8"
+    },
+    {
+      "path": "meshes/part_012_solid_012.stl",
+      "sha256": "a7a02c559ad4b02c67cbd1f383ee38f5a9e55c9ee0fc322fca408314a5133e9e"
+    },
+    {
+      "path": "meshes/part_014_solid_014.stl",
+      "sha256": "e55f90efe3c1a4141129b0053da1b3a8116c2f1d54c4a9bb21f8ceb14334581e"
+    },
+    {
+      "path": "meshes/part_015_solid_015.stl",
+      "sha256": "be62fd030cbcb4ad12aa352cc2779a9e628286faaded9349b59226bbe0c1eb01"
+    },
+    {
+      "path": "meshes/part_021_solid_021.stl",
+      "sha256": "72b0b9db2d05c8f8cb6725a64290b3ef4f60173e7bc67c1a72534177cd566cd9"
+    },
+    {
+      "path": "meshes/part_018_solid_018.stl",
+      "sha256": "e8d938b90abe360d17487b7184151107293b0499c469e665dcd1970db78a57f0"
+    },
+    {
+      "path": "meshes/part_017_solid_017.stl",
+      "sha256": "483700b5f91431d688a21b5400e3153066ff5d49219727e4366ee21e9ebe150a"
+    },
+    {
+      "path": "meshes/part_020_solid_020.stl",
+      "sha256": "27dfb4ef06258e9b304bb7943d871aaf5a2a5ea56317fc8f6c567eaa5bc7a85b"
+    },
+    {
+      "path": "meshes/part_019_solid_019.stl",
+      "sha256": "c240ea59baf29492a05d6465363ac58e72b600046426566e535c1ad34d456a8c"
+    },
+    {
+      "path": "meshes/part_009_solid_009.stl",
+      "sha256": "79ecd28be4f46266142355b0c779727bf043d52de381ade670659c0819a05093"
+    },
+    {
+      "path": "meshes/part_016_solid_016.stl",
+      "sha256": "66d1e982214701b928cf5de8c3b8c20d742e8db3e543d639d5dae113716a512d"
+    },
+    {
+      "path": "meshes/part_010_solid_010.stl",
+      "sha256": "65ba8056e49fe80effadcbc00e75ae0311e21011ad7fecf3c26397a86d9af30f"
+    },
+    {
+      "path": "meshes/part_007_solid_007.stl",
+      "sha256": "7a420c84a33ae0e3f961c1960b265434696e06b85c02aad2880e1d28dbd96e59"
+    },
+    {
+      "path": "meshes/part_008_solid_008.stl",
+      "sha256": "2ccdb83ed00affa71b66b0ae89187be8f292ec0bdb4faba7d9663fb38a9f5bb8"
+    },
+    {
+      "path": "meshes/part_011_solid_011.stl",
+      "sha256": "8ce79c0f49a2a05b0fc73a7f8e4515afa5a2054a47d93f07072e30e99bd0accc"
+    },
+    {
+      "path": "robot.xml",
+      "sha256": "e80ca0bd1eaaf3beb8d3128954b54cf2404609cca15c3b2c241ace3d0f664b7f"
+    }
+  ],
+  "topology": "closed_chain",
+  "motion_type": "unknown",
+  "base": "free",
+  "bodies": [
+    {
+      "id": "link_001",
+      "name": "base_link",
+      "mass": {
+        "value": 7.716,
+        "unit": "kg",
+        "source": "cad_estimated",
+        "note": "来源未单独确认的质量不能视为实测"
+      }
+    },
+    {
+      "id": "link_002",
+      "name": "RR_thigh_rear",
+      "mass": {
+        "value": 0.1189999999999942,
+        "unit": "kg",
+        "source": "cad_estimated",
+        "note": "来源未单独确认的质量不能视为实测"
+      }
+    },
+    {
+      "id": "link_003",
+      "name": "RR_calf_rear",
+      "mass": {
+        "value": 0.125,
+        "unit": "kg",
+        "source": "cad_estimated",
+        "note": "来源未单独确认的质量不能视为实测"
+      }
+    },
+    {
+      "id": "link_004",
+      "name": "RR_thigh_front",
+      "mass": {
+        "value": 0.11900000000000406,
+        "unit": "kg",
+        "source": "cad_estimated",
+        "note": "来源未单独确认的质量不能视为实测"
+      }
+    },
+    {
+      "id": "link_005",
+      "name": "RR_calf_front",
+      "mass": {
+        "value": 0.04799999999999922,
+        "unit": "kg",
+        "source": "cad_estimated",
+        "note": "来源未单独确认的质量不能视为实测"
+      }
+    },
+    {
+      "id": "link_006",
+      "name": "FR_thigh_front",
+      "mass": {
+        "value": 0.11899999999999707,
+        "unit": "kg",
+        "source": "cad_estimated",
+        "note": "来源未单独确认的质量不能视为实测"
+      }
+    },
+    {
+      "id": "link_008",
+      "name": "FR_thigh_rear",
+      "mass": {
+        "value": 0.11900000000000209,
+        "unit": "kg",
+        "source": "cad_estimated",
+        "note": "来源未单独确认的质量不能视为实测"
+      }
+    },
+    {
+      "id": "link_009",
+      "name": "FR_calf_rear",
+      "mass": {
+        "value": 0.12499999999999999,
+        "unit": "kg",
+        "source": "cad_estimated",
+        "note": "来源未单独确认的质量不能视为实测"
+      }
+    },
+    {
+      "id": "link_010",
+      "name": "FL_thigh_rear",
+      "mass": {
+        "value": 0.11899999999999974,
+        "unit": "kg",
+        "source": "cad_estimated",
+        "note": "来源未单独确认的质量不能视为实测"
+      }
+    },
+    {
+      "id": "link_011",
+      "name": "FL_calf_rear",
+      "mass": {
+        "value": 0.12499999999999999,
+        "unit": "kg",
+        "source": "cad_estimated",
+        "note": "来源未单独确认的质量不能视为实测"
+      }
+    },
+    {
+      "id": "link_012",
+      "name": "FL_thigh_front",
+      "mass": {
+        "value": 0.11900000000000152,
+        "unit": "kg",
+        "source": "cad_estimated",
+        "note": "来源未单独确认的质量不能视为实测"
+      }
+    },
+    {
+      "id": "link_013",
+      "name": "FL_calf_front",
+      "mass": {
+        "value": 0.04799999999999669,
+        "unit": "kg",
+        "source": "cad_estimated",
+        "note": "来源未单独确认的质量不能视为实测"
+      }
+    },
+    {
+      "id": "link_014",
+      "name": "RL_thigh_front",
+      "mass": {
+        "value": 0.1189999999999996,
+        "unit": "kg",
+        "source": "cad_estimated",
+        "note": "来源未单独确认的质量不能视为实测"
+      }
+    },
+    {
+      "id": "link_015",
+      "name": "FR_calf_front",
+      "mass": {
+        "value": 0.04799999999999434,
+        "unit": "kg",
+        "source": "cad_estimated",
+        "note": "来源未单独确认的质量不能视为实测"
+      }
+    },
+    {
+      "id": "link_016",
+      "name": "RL_calf_front",
+      "mass": {
+        "value": 0.04800000000000089,
+        "unit": "kg",
+        "source": "cad_estimated",
+        "note": "来源未单独确认的质量不能视为实测"
+      }
+    },
+    {
+      "id": "link_017",
+      "name": "RL_thigh_rear",
+      "mass": {
+        "value": 0.11899999999999886,
+        "unit": "kg",
+        "source": "cad_estimated",
+        "note": "来源未单独确认的质量不能视为实测"
+      }
+    },
+    {
+      "id": "link_018",
+      "name": "RL_calf_rear",
+      "mass": {
+        "value": 0.125,
+        "unit": "kg",
+        "source": "cad_estimated",
+        "note": "来源未单独确认的质量不能视为实测"
+      }
+    }
+  ],
+  "joints": [
+    {
+      "id": "link_002_joint",
+      "name": "RR_thigh_rear_joint",
+      "role": "unknown",
+      "mode": "unknown",
+      "initial_position": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "direction": {
+        "value": null,
+        "unit": "sign",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "physical_limits": {
+        "value": [
+          -1.57,
+          1.57
+        ],
+        "unit": "rad",
+        "source": "cad_estimated",
+        "note": ""
+      },
+      "command_limits": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "force_limits": {
+        "value": null,
+        "unit": "N*m",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "feedback": "unknown"
+    },
+    {
+      "id": "link_003_joint",
+      "name": "RR_calf_rear_joint",
+      "role": "unknown",
+      "mode": "unknown",
+      "initial_position": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "direction": {
+        "value": null,
+        "unit": "sign",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "physical_limits": {
+        "value": [
+          -1.57,
+          1.57
+        ],
+        "unit": "rad",
+        "source": "cad_estimated",
+        "note": ""
+      },
+      "command_limits": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "force_limits": {
+        "value": null,
+        "unit": "N*m",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "feedback": "unknown"
+    },
+    {
+      "id": "link_004_joint",
+      "name": "RR_thigh_front_joint",
+      "role": "unknown",
+      "mode": "unknown",
+      "initial_position": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "direction": {
+        "value": null,
+        "unit": "sign",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "physical_limits": {
+        "value": [
+          -1.57,
+          1.57
+        ],
+        "unit": "rad",
+        "source": "cad_estimated",
+        "note": ""
+      },
+      "command_limits": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "force_limits": {
+        "value": null,
+        "unit": "N*m",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "feedback": "unknown"
+    },
+    {
+      "id": "link_005_joint",
+      "name": "RR_calf_front_joint",
+      "role": "unknown",
+      "mode": "unknown",
+      "initial_position": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "direction": {
+        "value": null,
+        "unit": "sign",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "physical_limits": {
+        "value": [
+          -1.57,
+          1.57
+        ],
+        "unit": "rad",
+        "source": "cad_estimated",
+        "note": ""
+      },
+      "command_limits": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "force_limits": {
+        "value": null,
+        "unit": "N*m",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "feedback": "unknown"
+    },
+    {
+      "id": "link_006_joint",
+      "name": "FR_thigh_front_joint",
+      "role": "unknown",
+      "mode": "unknown",
+      "initial_position": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "direction": {
+        "value": null,
+        "unit": "sign",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "physical_limits": {
+        "value": [
+          -1.57,
+          1.57
+        ],
+        "unit": "rad",
+        "source": "cad_estimated",
+        "note": ""
+      },
+      "command_limits": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "force_limits": {
+        "value": null,
+        "unit": "N*m",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "feedback": "unknown"
+    },
+    {
+      "id": "link_008_joint",
+      "name": "FR_thigh_rear_joint",
+      "role": "unknown",
+      "mode": "unknown",
+      "initial_position": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "direction": {
+        "value": null,
+        "unit": "sign",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "physical_limits": {
+        "value": [
+          -1.57,
+          1.57
+        ],
+        "unit": "rad",
+        "source": "cad_estimated",
+        "note": ""
+      },
+      "command_limits": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "force_limits": {
+        "value": null,
+        "unit": "N*m",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "feedback": "unknown"
+    },
+    {
+      "id": "link_009_joint",
+      "name": "FR_calf_rear_joint",
+      "role": "unknown",
+      "mode": "unknown",
+      "initial_position": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "direction": {
+        "value": null,
+        "unit": "sign",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "physical_limits": {
+        "value": [
+          -1.57,
+          1.57
+        ],
+        "unit": "rad",
+        "source": "cad_estimated",
+        "note": ""
+      },
+      "command_limits": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "force_limits": {
+        "value": null,
+        "unit": "N*m",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "feedback": "unknown"
+    },
+    {
+      "id": "link_010_joint",
+      "name": "FL_thigh_rear_joint",
+      "role": "unknown",
+      "mode": "unknown",
+      "initial_position": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "direction": {
+        "value": null,
+        "unit": "sign",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "physical_limits": {
+        "value": [
+          -1.57,
+          1.57
+        ],
+        "unit": "rad",
+        "source": "cad_estimated",
+        "note": ""
+      },
+      "command_limits": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "force_limits": {
+        "value": null,
+        "unit": "N*m",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "feedback": "unknown"
+    },
+    {
+      "id": "link_011_joint",
+      "name": "FL_calf_rear_joint",
+      "role": "unknown",
+      "mode": "unknown",
+      "initial_position": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "direction": {
+        "value": null,
+        "unit": "sign",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "physical_limits": {
+        "value": [
+          -1.57,
+          1.57
+        ],
+        "unit": "rad",
+        "source": "cad_estimated",
+        "note": ""
+      },
+      "command_limits": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "force_limits": {
+        "value": null,
+        "unit": "N*m",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "feedback": "unknown"
+    },
+    {
+      "id": "link_012_joint",
+      "name": "FL_thigh_front_joint",
+      "role": "unknown",
+      "mode": "unknown",
+      "initial_position": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "direction": {
+        "value": null,
+        "unit": "sign",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "physical_limits": {
+        "value": [
+          -1.57,
+          1.57
+        ],
+        "unit": "rad",
+        "source": "cad_estimated",
+        "note": ""
+      },
+      "command_limits": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "force_limits": {
+        "value": null,
+        "unit": "N*m",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "feedback": "unknown"
+    },
+    {
+      "id": "link_013_joint",
+      "name": "FL_calf_front_joint",
+      "role": "unknown",
+      "mode": "unknown",
+      "initial_position": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "direction": {
+        "value": null,
+        "unit": "sign",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "physical_limits": {
+        "value": [
+          -1.57,
+          1.57
+        ],
+        "unit": "rad",
+        "source": "cad_estimated",
+        "note": ""
+      },
+      "command_limits": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "force_limits": {
+        "value": null,
+        "unit": "N*m",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "feedback": "unknown"
+    },
+    {
+      "id": "link_014_joint",
+      "name": "RL_thigh_front_joint",
+      "role": "unknown",
+      "mode": "unknown",
+      "initial_position": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "direction": {
+        "value": null,
+        "unit": "sign",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "physical_limits": {
+        "value": [
+          -1.57,
+          1.57
+        ],
+        "unit": "rad",
+        "source": "cad_estimated",
+        "note": ""
+      },
+      "command_limits": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "force_limits": {
+        "value": null,
+        "unit": "N*m",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "feedback": "unknown"
+    },
+    {
+      "id": "link_007_joint",
+      "name": "FR_calf_front_joint",
+      "role": "unknown",
+      "mode": "unknown",
+      "initial_position": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "direction": {
+        "value": null,
+        "unit": "sign",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "physical_limits": {
+        "value": [
+          -1.57,
+          1.57
+        ],
+        "unit": "rad",
+        "source": "cad_estimated",
+        "note": ""
+      },
+      "command_limits": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "force_limits": {
+        "value": null,
+        "unit": "N*m",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "feedback": "unknown"
+    },
+    {
+      "id": "link_015_joint",
+      "name": "RL_calf_front_joint",
+      "role": "unknown",
+      "mode": "unknown",
+      "initial_position": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "direction": {
+        "value": null,
+        "unit": "sign",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "physical_limits": {
+        "value": [
+          -1.57,
+          1.57
+        ],
+        "unit": "rad",
+        "source": "cad_estimated",
+        "note": ""
+      },
+      "command_limits": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "force_limits": {
+        "value": null,
+        "unit": "N*m",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "feedback": "unknown"
+    },
+    {
+      "id": "link_016_joint",
+      "name": "RL_thigh_rear_joint",
+      "role": "unknown",
+      "mode": "unknown",
+      "initial_position": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "direction": {
+        "value": null,
+        "unit": "sign",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "physical_limits": {
+        "value": [
+          -1.57,
+          1.57
+        ],
+        "unit": "rad",
+        "source": "cad_estimated",
+        "note": ""
+      },
+      "command_limits": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "force_limits": {
+        "value": null,
+        "unit": "N*m",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "feedback": "unknown"
+    },
+    {
+      "id": "link_017_joint",
+      "name": "RL_calf_rear_joint",
+      "role": "unknown",
+      "mode": "unknown",
+      "initial_position": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "direction": {
+        "value": null,
+        "unit": "sign",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "physical_limits": {
+        "value": [
+          -1.57,
+          1.57
+        ],
+        "unit": "rad",
+        "source": "cad_estimated",
+        "note": ""
+      },
+      "command_limits": {
+        "value": null,
+        "unit": "rad",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "force_limits": {
+        "value": null,
+        "unit": "N*m",
+        "source": "unknown",
+        "note": "待确认"
+      },
+      "feedback": "unknown"
+    }
+  ],
+  "drive_groups": [],
+  "roles": [],
+  "sensors": [],
+  "frames": {
+    "up": "Z",
+    "forward": "unknown",
+    "wheel_axis": "unknown",
+    "handedness": "right"
+  },
+  "constraints": [
+    {
+      "id": "closure_001",
+      "name": "closure_001",
+      "type": "connect",
+      "passive_joint_ids": []
+    },
+    {
+      "id": "closure_003",
+      "name": "closure_003",
+      "type": "connect",
+      "passive_joint_ids": []
+    },
+    {
+      "id": "closure_004",
+      "name": "closure_004",
+      "type": "connect",
+      "passive_joint_ids": []
+    },
+    {
+      "id": "closure_005",
+      "name": "closure_005",
+      "type": "connect",
+      "passive_joint_ids": []
+    }
+  ],
+  "initial_pose": {
+    "source": "cad_estimated",
+    "keyframe": "home",
+    "closure_error": {
+      "value": null,
+      "unit": "solver residual",
+      "source": "unknown",
+      "note": "未计算；应由 SimReady 在开始训练前于客户端本机检查最终模型。"
+    }
+  },
+  "pending": [
+    "SimReady 尚未接入此 manifest；JSON 不会自动应用训练设置。",
+    "动力学校验未执行：需由 SimReady 在开始训练前于客户端本机完成。"
+  ]
+}
