@@ -24,7 +24,7 @@
 
 | 文件 | 作用 | 8010 需要吗 | 方案 A 怎么用 |
 |---|---|---|---|
-| `include/unitreeMotor/unitreeMotor.h` | `MotorType`、`MotorMode`、`MotorCmd`、`MotorData`、`queryMotorMode()`、`queryGearRatio()` | 要 | 只在 `hardware_io.cpp` include |
+| `include/unitreeMotor/unitreeMotor.h` | `MotorType`、`MotorMode`、`MotorCmd`、`MotorData`、`queryMotorMode()`、`queryGearRatio()` | 要 | 只在 `unitree_bus.cpp` include |
 | `include/unitreeMotor/include/motor_msg_GO-M8010-6.h` | 17 字节命令 / 16 字节反馈的 packed 结构 | 要 | SDK 内部用；不需要自己解析 |
 | `include/unitreeMotor/include/motor_msg_A1B1.h` | A1/B1 协议 | 不需要 | 官方头依赖它，保留；8010 不用 |
 | `include/serialPort/SerialPort.h` | 4 Mbps、8N1、非阻塞、超时、`sendRecv` | 要 | `UnitreeBus` 持有 `SerialPort` |
@@ -170,98 +170,50 @@ if(QUADRUPED_BUILD_HW AND EXISTS "${UNITREE_SDK_LIB}")
     IMPORTED_LOCATION "${UNITREE_SDK_LIB}"
     INTERFACE_INCLUDE_DIRECTORIES "${UNITREE_ROOT}/include")
 
-  target_link_libraries(quadruped PUBLIC UnitreeMotorSDK)
-  target_compile_definitions(quadruped PUBLIC QUADRUPED_WITH_HW=1)
+  target_link_libraries(quadruped PRIVATE UnitreeMotorSDK)
+  target_compile_definitions(quadruped PRIVATE QUADRUPED_WITH_HW=1)
 endif()
 ```
 
 - native 构建用 `CMAKE_SYSTEM_PROCESSOR`；交叉编译同样适用。官方 CMake 用的是 `CMAKE_HOST_SYSTEM_PROCESSOR`，交叉编译时要注意。
-- 只有 `src/hardware_io.cpp` 允许 include SDK；其余算法模块看不到 `third_party/unitree`。
+- 只有 `src/unitree_bus.cpp` 允许 include SDK；其余算法模块看不到 `third_party/unitree`。
 - RPATH 用 `$ORIGIN` 指向 `third_party/unitree/lib`，避免移动工程后找不到 `.so`。
 
-### 5.3 `MotorBus`：一次请求-响应
+### 5.3 `MotorBus`
 
-SDK 是“发 17 字节 → 收 16 字节”的请求-响应，所以 `MotorBus` 不需要拆成 `read`/`write`，一个 `exchange` 更简单：
+`MotorBus` 是唯一硬件抽象。当前接口：
 
 ```cpp
 class MotorBus {
 public:
     virtual ~MotorBus() = default;
-    virtual bool open(const BusConfig&) = 0;
+    virtual bool open(const BusConfig& bus, const MotorConfig* motors, int n) = 0;
+    virtual void close() = 0;
     virtual bool exchange(const MotorCommand* cmd, MotorFeedback* fb, int n) = 0;
     virtual BusStats stats() const = 0;
-    virtual void close() = 0;
+
+    bool step(MotorCommand* cmd, MotorFeedback* fb, int n,
+              const BusLimits& lim);   // 非虚：有限值/限幅/交换/反馈检查
 };
 ```
 
-- `n=2` 台架，`n=8` 整狗；
-- 第一拍命令用 Damping/零；之后每拍发上一拍算好的命令，收回本拍反馈；
-- `cmd_prev` 由控制循环保存；故障时下一拍发 Damping；
-- `SimBus` 同样实现 `exchange`：应用命令 → `mj_step` → 填反馈；
-- `FakeBus` 只放测试。
+- 固定 `n=8`（4 腿 × 2 台）；没有单腿台架模式。
+- `step()` 做命令有限值、`kp/kd/tau_rotor` 限幅、`exchange`、反馈 `valid/mode/error/temp` 检查；失败返回 false。
+- q/dq 关节限位不在这里，由 `main` 在写命令前 clamp。
+- `makeUnitreeBus()` 返回实机后端；`makeSimBus(path,loop_hz,view,suspended)` 返回 MuJoCo 后端（普通 build 里是 nullptr）。
 
-### 5.4 `UnitreeBus` 包装
+### 5.4 两个后端
 
-```cpp
-class UnitreeBus final : public MotorBus {
-public:
-    bool open(const BusConfig& cfg) override {
-        // cfg: port, baud=4000000, timeout_us=20000, slots[0..n-1]
-        try { serial_.reset(new SerialPort(cfg.port, 16, cfg.baud, cfg.timeout_us)); }
-        catch (const std::exception&) { return false; }
-        slots_ = cfg.slots;
-        return !slots_.empty();
-    }
+- `src/unitree_bus.cpp`：官方 SDK 的 4 个 `SerialPort`（`bus.ports`），按 `(leg,branch)` 的 `MotorConfig.port` 分发；每条通道 2 台，逐台 `sendRecv`；只有这个文件 include SDK。
+- `src/sim_bus.cpp`：`robot_sim.xml` 的 8 个 torque actuator；`suspended=true` 时 `suspension_weld` 保持 active，`false` 时释放；200 Hz 控制、1 ms 物理步长、每拍 5 子步，每个子步重算固件 PD。
+- `--view` 只给 `SimBus` 用，需要 GLFW/OpenGL 和桌面显示。
 
-    bool exchange(const MotorCommand* cmd, MotorFeedback* fb, int n) override {
-        for (int i = 0; i < n; ++i) {
-            MotorCmd c;
-            c.motorType = MotorType::GO_M8010_6;
-            c.id = slots_[i].id;
-            c.mode = queryMotorMode(MotorType::GO_M8010_6, MotorMode::FOC);
-            c.q = cmd[i].q; c.dq = cmd[i].dq; c.tau = cmd[i].tau;
-            c.kp = cmd[i].kp; c.kd = cmd[i].kd;
+### 5.5 air/dog 怎么用
 
-            MotorData d;
-            d.motorType = MotorType::GO_M8010_6;
-            if (!serial_->sendRecv(&c, &d)) return false;
-            if (!d.correct || d.motor_id != c.id || d.mode != c.mode) return false;
-            if (!std::isfinite(d.q) || !std::isfinite(d.dq) || !std::isfinite(d.tau)) return false;
-            if (d.merror != 0 || d.temp >= 60) return false;
-
-            fb[i].q = d.q; fb[i].dq = d.dq; fb[i].tau = d.tau;
-            fb[i].temp = d.temp; fb[i].mode = d.mode; fb[i].error = d.merror;
-            fb[i].valid = true;
-            fb[i].stamp_ns = now_ns();
-        }
-        return true;
-    }
-    // stats/close 略
-private:
-    std::unique_ptr<SerialPort> serial_;
-    std::vector<MotorSlot> slots_;
-};
-```
-
-要点：
-
-- `SerialPort::sendRecv` 内部已经 `modify_data` + 读写 + `extract_data`；不要自己再拼字节。
-- `d.correct` 是 CRC/帧校验结果；必须检查。
-- `d.motor_id`/`mode` 必须匹配；否则可能是错帧/总线冲突。
-- `q/dq/tau` 是**转子侧**；`Leg` 负责 `sign/gear/zero` 换算。减速器两侧：`q_rotor=sign*gear*q_joint`、`dq_rotor=sign*gear*dq_joint`；功率守恒给 `tau_joint=sign*gear*tau_rotor`，下发改 `tau_rotor=sign*tau_joint/gear`（力矩不能与 q/dq 用同一个乘除方向）。
-- `temp >= 60` 用软件阈值；手册 90 ℃ 是保护，不要等它触发。
-- `merror != 0` 立即失败；不要自动重试/自动切模式。
-- 一台失败就返回 `false`，控制循环进 `Fault`，下一拍发 Damping；不要“跳过坏电机继续跑”。
-- `stats` 记录每轮耗时、最大耗时、超时/CRC 错误；用于判断 8 台是否可行。
-
-### 5.5 单腿台架/整狗怎么用
-
-- 台架：`n=2`，`RobotModel` 只有 FL；循环 `exchange(cmd_prev, raw, 2)` → `Leg::toJoint` → `SwingTrajectory` → `LegController` → `Leg::toMotor` → `Safety` → 保存 `cmd_prev`。
-- 整狗：`n=8`，`RobotModel` 4 腿；`exchange` 一次轮询 8 台；`StateEstimator`/`Fsm`/`Gait`/`BodyController` 逐步加。
-- 仿真：`SimBus` 同一 `exchange`；`quadruped` 库/app 不变。
-- 单腿/整狗 app 只依赖 `MotorBus`，不知道 SDK 的存在。
-
----
+- `air`：8 台，base 由 `suspension_weld` 固定，四腿 `FL+RR` / `FR+RL` 两对摆动。
+- `dog`：8 台，释放 weld，base 自由；当前只 Damping。
+- 没有 `RobotModel`/`Fsm`/`StateEstimator`/足端力；这些到整狗阶段再加。
+- 单腿台架入口 `bench_main` 已删除；单腿调试用 `air --real/--sim`，当前 `air` 四腿同时参与。
 
 ## 6. 为什么不做 B
 
@@ -278,7 +230,7 @@ private:
 2. **Orange Pi 5 Pro + Arm64 `.so`**：`ldd`/官方 example；确认 glibc/ABI；再跑反馈。
 3. **4 Mbps**：先用旧 FTDI USB-RS485 适配器；`stty` 读回、回环/单电机反馈；FTDI latency timer；板载 UART 作为第二步。
 4. **单电机低力矩**：确认方向/符号/缩放；再做双电机。
-5. **8 台轮询**：测一轮时间/抖动/丢帧；一台缺失时的 20 ms 超时对循环的影响。
+5. **8 台轮询**：测一轮时间/抖动/丢帧；一台缺失时的 `timeout_ms=2` 对循环的影响。
 6. **整狗**：M2 8 电机、M3 站立、M4 trot；每步加安全/日志。
 
 ---
@@ -288,4 +240,4 @@ private:
 1. 先在哪块板跑 M1：Orange Pi 5 Pro 还是小主机？
 2. 4 Mbps 先用 FTDI USB-RS485，还是直接板载 UART + RS485 收发器？
 3. `third_party/unitree` 已放入 `include/`、`lib/`（Linux64+Arm64）、`motor_tools/`（x86_64/arm64/arm32）、`LICENSE`、`SHA256SUMS`；`example/`/`python/` 未放入。arm32 工具当前保留，若不需要可删。
-4. `hardware_io.hpp`/`hardware_io.cpp` 的骨架与 CMake 已建；`MotorBus`/`UnitreeBus` 的实现由你手敲。
+4. `bus.hpp`/`unitree_bus.cpp` 已实现；`MotorBus`/`UnitreeBus` 由 `unitree_bus.cpp` 提供。

@@ -1,78 +1,104 @@
 # quadruped_controller
 
-五连杆并联四足的全 C++ 控制框架。目标是最终整狗：4 条腿 × 2 个主动自由度、8 台 M8010、IMU、站立/步态/状态估计；单腿台架只是 `bench_main` 的一个模式，不反向影响最终结构。
+五连杆并联四足的全 C++ 控制工程。目标是最终整狗：4 条腿 × 2 个主动自由度、8 台 M8010、IMU、站立/步态/状态估计。
 
-> 设计见 [docs/工程框架.md](docs/工程框架.md)，SDK/方案 A 见 [docs/unitree_sdk_说明.md](docs/unitree_sdk_说明.md)。
-
-## 当前状态
-
-- `include/` 放头文件，`src/` 放实现，按模块同名；`src/config.cpp`（配置加载/校验）、`src/hardware_io.cpp`（MotorBus/UnitreeBus/FakeBus）、`src/logger.cpp`（二进制日志）、`src/kinematics.cpp`（FL 五连杆 FK/IK/J + Leg 转子↔关节映射）、`src/controller.cpp`（LegController joint_pos）、`src/safety.cpp`（SafetyGuard，只检查不修改命令）和 `src/planner.cpp`（SwingTrajectory 纯数学）已实现；`src/fsm.cpp` 仍是 **[TODO] 占位**。
-- `apps/bench_main.cpp` 已实现 `--feedback`、`--calib`（采 200 帧 zero，打印 YAML 片段，不自动改配置；默认 FOC 自由状态，`--calib-damping` 可用 `kd_sdk` 加一点阻尼）和 `--run`（可用 `--fake` 离线跑）；`--run` 支持 `--swing`/`--dx` 做单次摆动并在终点保持；`--run --sim` 通过 `SimBus` 接 MuJoCo（`--sim-model` 默认 `models/robot/robot_sim.xml`，仅 `build-sim` 可用）。`robot_main` 仍只打印提示。`test_core` 覆盖 types/config/bus/logger/SafetyGuard/LegController；`test_kinematics` 16 个测试全部通过。
-- `--no-safety` 只用于单腿悬空台架裸调：跳过标定门控和 `SafetyGuard`，但保留 `inLimits()` 检查；实机不要用。当前 `--run --sim` 的 q=0 启动瞬态会触发 `JointVelocity`，仿真可视化可先加 `--no-safety`；等仿真增益/模型稳定后再要求安全门禁通过。
-- `config/robot.yaml` 已就绪（单文件，不拆标定文件）。
-- `models/` 已复制；`third_party/unitree/` 已放入官方 SDK（Linux64 + Arm64 + 工具）。
-- `CMakeLists.txt` 可配置/构建；Eigen 已链接，yaml-cpp/GTest/MuJoCo 检测不到时给出提示并跳过相应部分。
-- 下一步：实机 `bench_main --calib` 采 zero 并手工回填 `zero_valid`；方向/关节行程仍需另测，实机 `--run` 前必须令 `zero_valid/limits_valid=true`。`--sim` 已接好，后续再补四腿浮空和落地。
-
-## 目录
+当前按“13 文件 / 1 个可执行 / 3 个顶层模式”组织：
 
 ```text
 quadruped_controller/
 ├── CMakeLists.txt
-├── config/robot.yaml
 ├── include/
 │   ├── types.hpp
 │   ├── config.hpp
-│   ├── hardware_io.hpp
-│   ├── logger.hpp
+│   ├── bus.hpp
 │   ├── kinematics.hpp
 │   ├── planner.hpp
-│   ├── controller.hpp
-│   ├── safety.hpp
-│   └── fsm.hpp
+│   └── controller.hpp
 ├── src/
 │   ├── config.cpp
-│   ├── hardware_io.cpp
-│   ├── logger.cpp
+│   ├── unitree_bus.cpp
+│   ├── sim_bus.cpp
 │   ├── kinematics.cpp
 │   ├── planner.cpp
 │   ├── controller.cpp
-│   ├── safety.cpp
-│   └── fsm.cpp
-├── apps/
-│   ├── bench_main.cpp            # --feedback / --calib（仅采 zero）/ --run
-│   └── robot_main.cpp            # --sim / --real（待实现）
-├── tests/
-│   ├── test_core.cpp
-│   └── test_kinematics.cpp
+│   └── main.cpp
 ├── models/
 ├── third_party/unitree/
 └── docs/
-    ├── 工程框架.md
-    └── unitree_sdk_说明.md
 ```
+
+## 三个模式
+
+```bash
+# 只实机：8 台电机摆到 CAD q=0，采 200 帧 zero，打印 C++ 赋值片段后退出
+./build/bin/quadruped calib
+
+# 四腿浮空；--sim 用 MuJoCo，--real 用真机
+./build-sim/bin/quadruped air --sim [--view] [--seconds 6]
+./build/bin/quadruped air --real
+
+# 落地；当前只实现 Damping（kp=0, kd>0, dq_des=0, tau=0），Stand/Trot/VMC 后续加
+./build-sim/bin/quadruped dog --sim [--view] [--seconds 6]
+./build/bin/quadruped dog --real
+```
+
+- `air`：`robot_sim.xml` 的 `suspension_weld active=1`，base 固定，四腿做一次 `FL+RR` / `FR+RL` 两对摆动；摆动只做“抬起→前伸”，没有 stance/回拉，不是完整步态。
+- `dog`：`suspension_weld active=0`，base 自由落地；当前只做阻尼（`kp=0, kd>0`），站立/行走/VMC 还没写。
+- `calib` 只允许实机；`air`/`dog` 必须二选一 `--real`/`--sim`；`--view` 只对 `--sim` 有效，需要桌面 OpenGL。
+- 实机 `air`/`dog` 要求 `src/config.cpp` 的 `makeConfig()` 里 `c.calibrated = true`；`calib` 不要求。`--sim` 在内存里把它置 true。
+
+## 配置与标定
+
+参数不再放 YAML，全部在 `src/config.cpp` 的 `makeConfig()` 里：
+
+- `c.calibrated`：整狗标定标志，唯一 bool；
+- `c.bus.ports`：4 条 RS-485 通道；每台电机用 `port: 0..3` 绑定，每条通道 2 台；
+- 每台电机有 `zero`；`calib` 打印 8 条 `c.motors[i].zero = ...;`，手工回填后把 `c.calibrated` 改 true，重新编译；
+- 关节 q 限位是静态 `q_min_rad/q_max_rad`，不再有 `zero_valid/limits_valid`；
+- `air` 力矩上限 `c.safety.tau_air_max_rotor`，`dog` 上限 `c.safety.tau_dog_max_rotor`；
+- 程序不自动改源码，不自动把 `calibrated` 改 true。
+
+M8010 是单圈绝对值编码器，断电后转子角只保留一圈；`2π/6.33 ≈ 56.9°` 的关节角歧义必须靠 `calib` 回零解决。
 
 ## 构建
 
+需要 C++17、CMake ≥ 3.16、Eigen3。
+
 ```bash
+# 普通构建：实机后端；无 MuJoCo 时 --sim 返回错误
 cmake -S . -B build
 cmake --build build -j2
+
+# 仿真构建：MuJoCo + 可选 GLFW
+cmake -S . -B build-sim -DMUJOCO_PATH=/home/w/opt/mujoco
+cmake --build build-sim -j2
 ```
 
-- 需要 C++17、CMake ≥ 3.16、Eigen3。
-- `yaml-cpp`/GTest 未安装时 CMake 会提示并跳过 config/测试；安装：`sudo apt install libyaml-cpp-dev libgtest-dev`。
-- 实机后端使用 `third_party/unitree`；CMake 按架构选 `Linux64`/`Arm64` 的 `.so`。
-- MuJoCo 可选；未安装时仿真后端关闭。
-- 可执行文件在 `build/bin/`。
+可执行文件：`build/bin/quadruped`、`build-sim/bin/quadruped`。
 
-## 开发顺序
+- 实机 SDK：`third_party/unitree/lib/libUnitreeMotorSDK_Linux64.so` 或 `Arm64.so`；
+- 仿真模型：`models/robot/robot_sim.xml`；
+- `robot_fixed.xml` 只作 q=0 运动学/标定参考，不参与运行；
+- 没有测试 target；`air --sim --view` 是主要的可视化检查手段。
 
-1. `types.hpp`、`config`、`hardware_io`、`logger`、`bench_main --feedback/--calib`、`test_core`；
-2. `kinematics` + `test_kinematics`（五连杆重点）；
-3. `planner`（单腿摆动）、`controller`（LegController）、`safety`（SafetyGuard）、`bench_main --run`；
-4. `fsm`、`robot_main --sim/--real`、4 腿/8 电机/trot；IMU/estimator 到 M3 再加。
+## 当前代码边界
+
+- `kinematics.*`：五连杆 FK/IK/J、`Leg` 转子↔关节映射/单圈展开；
+- `planner.*`：单次摆动轨迹；
+- `controller.*`：`LegController` 关节位置 + 固件 PD 增益；
+- `bus.hpp`：`MotorBus::step` 做有限值、`kp/kd/tau` 限幅、反馈有效/温度检查；
+- `main.cpp`：3 模式、8 台总线、四腿 `air`、`dog` 阻尼；
+- 没有 SafetyGuard、Logger、FSM、BodyController、StateEstimator、GaitScheduler；这些到整狗阶段再按需加。
+
+## 下一步
+
+1. `air` 加 `footImpedance`，验证四腿 `JᵀF` 符号/方向；
+2. `dog` 先纯足端弹簧 + `mg/4` 重力前馈站立（无 IMU 也能先验收地面/承重）；
+3. 加机身高度/姿态（即 VMC），再做 Trot：支撑腿 Body VMC + 摆动腿 FootImpedance；
+4. 实机 `calib` 采 8 台 zero 后再 `air --real`/`dog --real`。
 
 ## 安全
 
-- 没有整机主控板；PC 是最高层，软件安全层不能替代硬件急停。
-- 零力矩、程序退出、Ctrl-C 都不等于机械制动；实机操作逐次确认，不自动重试。
+- 没有整机主控板；PC 是最高层，软件限幅不能替代硬件急停。
+- 零力矩、程序退出、Ctrl-C 都不等于机械制动。
+- `air --real` 必须使用吊架/悬空支撑；`dog --real` 首次落地先小力矩、低高度、人工监护。
