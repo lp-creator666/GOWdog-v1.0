@@ -8,9 +8,8 @@
 
 namespace quadruped {
 
-using Scalar = double;
-using Vec2 = Eigen::Matrix<Scalar, 2, 1>;
-using Mat2 = Eigen::Matrix<Scalar, 2, 2>;
+using Vec2 = Eigen::Vector2d;
+using Mat2 = Eigen::Matrix2d;
 
 constexpr int kMaxMotors = 8;
 constexpr int kMaxLegs = 4;
@@ -56,12 +55,14 @@ struct JointState {
     Vec2 tau{0.0, 0.0};
 };
 
+//单腿目标关节控制指令
 struct JointCommand {
     Vec2 q_des{0.0, 0.0};
     Vec2 dq_des{0.0, 0.0};
     Vec2 tau_ff{0.0, 0.0};
 };
 
+//单腿完整实时状态
 struct LegState {
     JointState joint;
     Vec2 foot{0.0, 0.0};

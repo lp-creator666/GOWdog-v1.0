@@ -1,3 +1,4 @@
+//--------本安全检查不管关节角度限位；只限幅前馈 tau，不管电机内部 PD 算出的总力矩
 #pragma once
 
 #include <algorithm>
@@ -39,7 +40,7 @@ public:
     // 限幅 + 交换 + 反馈检查。失败返回 false；调用方停循环/断使能。
     bool step(MotorCommand* cmd, MotorFeedback* fb, int n,
               const BusLimits& lim) {
-        if (!cmd || !fb || n <= 0) return false;
+        if (!cmd || !fb || n <= 0) return false;//防空指针与非法数量
         for (int i = 0; i < n; ++i) {
             if (!std::isfinite(cmd[i].q) || !std::isfinite(cmd[i].dq) ||
                 !std::isfinite(cmd[i].tau) || !std::isfinite(cmd[i].kp) ||
@@ -50,9 +51,9 @@ public:
             cmd[i].kd = std::max(0.0f, std::min(cmd[i].kd, lim.kd_max));
             cmd[i].tau = std::max(-lim.tau_rotor_max,
                                   std::min(cmd[i].tau, lim.tau_rotor_max));
-        }
+        }//检验算法算出的数值是否合理；限制p,d,tau
 
-        if (!exchange(cmd, fb, n)) return false;
+        if (!exchange(cmd, fb, n)) return false;//底层通信收发检查（防总线超时或仿真异常
 
         for (int i = 0; i < n; ++i) {
             if (!fb[i].valid || fb[i].mode != 1 || fb[i].error != 0 ||
@@ -61,7 +62,7 @@ public:
                 static_cast<double>(fb[i].temp) > lim.temp_max) {
                 return false;
             }
-        }
+        }//确保电机正常通信工作
         return true;
     }
 };

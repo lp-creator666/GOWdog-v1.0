@@ -8,9 +8,10 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -44,7 +45,7 @@ void usage() {
         "  dog:   8 motors, base free, damping only (VMC later).\n");
 }
 
-Options parse(int argc, char** argv) {
+Options parseArgs(int argc, char** argv) {
     if (argc < 2) {
         usage();
         std::exit(2);
@@ -90,30 +91,10 @@ Options parse(int argc, char** argv) {
     if (o.view && !o.sim) throw std::runtime_error("--view requires --sim");
     if (o.mode == Mode::Calib) {
         if (o.real || o.sim) throw std::runtime_error("calib is real-only");
-    } else {
-        if (o.real == o.sim) {
-            throw std::runtime_error("air/dog need exactly one of --real/--sim");
-        }
+    } else if (o.real == o.sim) {
+        throw std::runtime_error("air/dog need exactly one of --real/--sim");
     }
     return o;
-}
-
-std::array<MotorConfig, kDofPerLeg> legMotors(const RobotConfig& cfg,
-                                               LegId leg) {
-    std::array<MotorConfig, kDofPerLeg> out{};
-    std::array<bool, kDofPerLeg> seen{};
-    for (const MotorConfig& m : cfg.motors) {
-        if (m.leg != leg) continue;
-        if (m.branch < 0 || m.branch >= kDofPerLeg) {
-            throw std::runtime_error("bad motor branch");
-        }
-        out[m.branch] = m;
-        seen[m.branch] = true;
-    }
-    if (!seen[0] || !seen[1]) {
-        throw std::runtime_error("leg has no branch 0/1 motor pair");
-    }
-    return out;
 }
 
 struct LegRig {
@@ -124,11 +105,11 @@ struct LegRig {
     std::array<MotorCommand, kDofPerLeg> cmd;
     std::array<MotorFeedback, kDofPerLeg> fb;
     SwingTrajectory swing;
-    Vec2 q_hold{0.0, 0.0};
+    Vec2 q_hold = Vec2::Zero();
     double swing_start_s = 0.0;
 
-    LegRig(const LegConfig& lc, const std::array<MotorConfig, kDofPerLeg>& m)
-        : leg(lc, m[0], m[1]), controller(m) {}
+    LegRig(const LegConfig& lc, const MotorConfig& rear, const MotorConfig& front)
+        : leg(lc, rear, front), controller({rear, front}) {}
 };
 
 std::vector<LegRig> makeRigs(const RobotConfig& cfg) {
@@ -136,8 +117,13 @@ std::vector<LegRig> makeRigs(const RobotConfig& cfg) {
     rigs.reserve(kMaxLegs);
     for (int i = 0; i < kMaxLegs; ++i) {
         const LegConfig& lc = cfg.legs[i];
-        const auto m = legMotors(cfg, lc.id);
-        rigs.emplace_back(lc, m);
+        const MotorConfig& rear = cfg.motors[i * kDofPerLeg];
+        const MotorConfig& front = cfg.motors[i * kDofPerLeg + 1];
+        if (rear.leg != lc.id || rear.branch != 0 ||
+            front.leg != lc.id || front.branch != 1) {
+            throw std::runtime_error("motor order does not match legs");
+        }
+        rigs.emplace_back(lc, rear, front);
     }
     return rigs;
 }
@@ -158,10 +144,6 @@ std::unique_ptr<MotorBus> openBus(const Options& o, const RobotConfig& cfg,
         throw std::runtime_error("bus open failed");
     }
     return bus;
-}
-
-void sleepTo(std::chrono::steady_clock::time_point t) {
-    std::this_thread::sleep_until(t);
 }
 
 int runCalib(const RobotConfig& cfg) {
@@ -189,8 +171,7 @@ int runCalib(const RobotConfig& cfg) {
         }
         for (int i = 0; i < cfg.num_motors; ++i) {
             if (!fb[i].valid || fb[i].mode != 1 || fb[i].error != 0 ||
-                !std::isfinite(fb[i].q) ||
-                fb[i].temp > cfg.safety.temp_max) {
+                !std::isfinite(fb[i].q) || fb[i].temp > cfg.safety.temp_max) {
                 std::fprintf(stderr, "calib: bad feedback at motor %d\n", i);
                 bus->close();
                 return 2;
@@ -220,45 +201,47 @@ int runCalib(const RobotConfig& cfg) {
     return ok ? 0 : 2;
 }
 
-int runAir(const Options& o, const RobotConfig& cfg) {
+using InitFn = std::function<bool(std::vector<LegRig>&)>;
+using StepFn = std::function<void(
+    double, std::vector<LegRig>&, std::array<MotorCommand, kMaxMotors>&)>;
+
+int runLoop(const Options& o, const RobotConfig& cfg, const char* tag,
+            bool suspended, double tau_max, bool init_state,
+            InitFn init_fn, StepFn step_fn) {
     if (!o.sim && !cfg.calibrated) {
-        std::fprintf(stderr, "air: robot.calibrated is false; run calib first\n");
+        std::fprintf(stderr, "%s: robot.calibrated is false; run calib first\n", tag);
         return 2;
     }
 
-    std::unique_ptr<MotorBus> bus = openBus(o, cfg, true);
+    std::unique_ptr<MotorBus> bus = openBus(o, cfg, suspended);
     std::vector<LegRig> rigs = makeRigs(cfg);
-
     std::array<MotorCommand, kMaxMotors> cmd{};
     std::array<MotorFeedback, kMaxMotors> fb{};
-    if (!bus->exchange(cmd.data(), fb.data(), cfg.num_motors)) {
-        std::fprintf(stderr, "air: initial exchange failed\n");
-        return 2;
-    }
-    for (int i = 0; i < kMaxLegs; ++i) {
-        LegRig& r = rigs[i];
-        r.leg.setRef(Vec2::Zero());
-        for (int j = 0; j < kDofPerLeg; ++j) r.fb[j] = fb[i * kDofPerLeg + j];
-        if (!r.leg.update(r.fb, r.state)) {
-            std::fprintf(stderr, "air: initial state invalid on leg %d\n", i);
+
+    if (init_state) {
+        if (!bus->exchange(cmd.data(), fb.data(), cfg.num_motors)) {
+            std::fprintf(stderr, "%s: initial exchange failed\n", tag);
+            bus->close();
             return 2;
         }
-        const Vec2 end = r.state.foot + Vec2(cfg.gait.stride, 0.0);
-        if (!r.leg.ik(end, r.q_hold)) {
-            std::fprintf(stderr, "air: target unreachable on leg %d\n", i);
+        for (int i = 0; i < kMaxLegs; ++i) {
+            rigs[i].leg.setRef(Vec2::Zero());
+            rigs[i].fb = {fb[i * kDofPerLeg], fb[i * kDofPerLeg + 1]};
+            if (!rigs[i].leg.update(rigs[i].fb, rigs[i].state)) {
+                std::fprintf(stderr, "%s: initial state invalid on leg %d\n", tag, i);
+                bus->close();
+                return 2;
+            }
+        }
+        if (init_fn && !init_fn(rigs)) {
+            bus->close();
             return 2;
         }
-        if (!r.swing.start(r.state.foot, end, cfg.gait.swing_height,
-                           cfg.gait.swing_duration)) {
-            std::fprintf(stderr, "air: bad swing on leg %d\n", i);
-            return 2;
-        }
-        r.swing_start_s = cfg.gait.phase_offset[i] * 2.0 * cfg.gait.swing_duration;
     }
 
     const BusLimits lim{static_cast<float>(cfg.safety.kp_sdk_max),
                         static_cast<float>(cfg.safety.kd_sdk_max),
-                        static_cast<float>(cfg.safety.tau_air_max_rotor),
+                        static_cast<float>(tau_max),
                         cfg.safety.temp_max};
     const auto period = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
         std::chrono::duration<double>(1.0 / cfg.loop_hz));
@@ -269,48 +252,20 @@ int runAir(const Options& o, const RobotConfig& cfg) {
 
     while (true) {
         const double t = std::chrono::duration<double>(
-                             std::chrono::steady_clock::now() - t0)
-                             .count();
+            std::chrono::steady_clock::now() - t0).count();
         if (t >= o.seconds) break;
 
-        for (int i = 0; i < kMaxLegs; ++i) {
-            LegRig& r = rigs[i];
-            Vec2 q = Vec2::Zero();
-            if (t >= r.swing_start_s && t < r.swing_start_s + cfg.gait.swing_duration) {
-                Vec2 foot;
-                Vec2 vel;
-                Vec2 qi;
-                if (r.swing.sample(t - r.swing_start_s, foot, vel) &&
-                    r.leg.ik(foot, qi)) {
-                    q = r.leg.clampJoint(qi);
-                }
-            } else if (t >= r.swing_start_s + cfg.gait.swing_duration) {
-                q = r.leg.clampJoint(r.q_hold);
-            } else {
-                q = Vec2::Zero();
-            }
-
-            r.controller.jointPos(q, r.joint);
-            r.leg.toMotor(r.joint, r.cmd);
-            r.controller.applyFirmwareGains(r.cmd);
-            for (int j = 0; j < kDofPerLeg; ++j) {
-                cmd[i * kDofPerLeg + j] = r.cmd[j];
-            }
-        }
+        step_fn(t, rigs, cmd);
 
         if (!bus->step(cmd.data(), fb.data(), cfg.num_motors, lim)) {
-            std::fprintf(stderr, "air: bus/feedback fault at cycle %llu\n",
-                         static_cast<unsigned long long>(cycles));
+            std::fprintf(stderr, "%s: bus/feedback fault at cycle %llu\n",
+                         tag, static_cast<unsigned long long>(cycles));
             break;
         }
-
         for (int i = 0; i < kMaxLegs; ++i) {
-            LegRig& r = rigs[i];
-            for (int j = 0; j < kDofPerLeg; ++j) {
-                r.fb[j] = fb[i * kDofPerLeg + j];
-            }
-            if (!r.leg.update(r.fb, r.state)) {
-                std::fprintf(stderr, "air: state invalid on leg %d\n", i);
+            rigs[i].fb = {fb[i * kDofPerLeg], fb[i * kDofPerLeg + 1]};
+            if (!rigs[i].leg.update(rigs[i].fb, rigs[i].state)) {
+                std::fprintf(stderr, "%s: state invalid on leg %d\n", tag, i);
                 bus->close();
                 return 2;
             }
@@ -318,95 +273,86 @@ int runAir(const Options& o, const RobotConfig& cfg) {
 
         ++cycles;
         next += period;
-        const auto now = std::chrono::steady_clock::now();
-        if (now > next) ++overruns;
-        sleepTo(next);
+        if (std::chrono::steady_clock::now() > next) ++overruns;
+        std::this_thread::sleep_until(next);
+
         if ((cycles % 200) == 0) {
-            std::printf("air: cycles=%llu t=%.2f feet=(%.3f,%.3f)\n",
-                        static_cast<unsigned long long>(cycles), t,
-                        rigs[0].state.foot.x(), rigs[3].state.foot.x());
+            const auto& s = rigs[0].state;
+            std::printf("%s: cycles=%llu t=%.2f q=(%.3f,%.3f) foot=(%.3f,%.3f)\n",
+                        tag, static_cast<unsigned long long>(cycles), t,
+                        s.joint.q.x(), s.joint.q.y(), s.foot.x(), s.foot.y());
         }
     }
-    bus->close();
 
+    bus->close();
     const BusStats st = bus->stats();
-    std::printf("air done: cycles=%llu overruns=%llu exchanges=%llu errors=%llu\n",
-                static_cast<unsigned long long>(cycles),
+    std::printf("%s done: cycles=%llu overruns=%llu errors=%llu\n",
+                tag, static_cast<unsigned long long>(cycles),
                 static_cast<unsigned long long>(overruns),
-                static_cast<unsigned long long>(st.exchanges),
                 static_cast<unsigned long long>(st.errors));
     return 0;
 }
 
-int runDog(const Options& o, const RobotConfig& cfg) {
-    if (!o.sim && !cfg.calibrated) {
-        std::fprintf(stderr, "dog: robot.calibrated is false; run calib first\n");
-        return 2;
-    }
-
-    std::unique_ptr<MotorBus> bus = openBus(o, cfg, false);
-    std::vector<LegRig> rigs = makeRigs(cfg);
-
-    std::array<MotorCommand, kMaxMotors> cmd{};
-    std::array<MotorFeedback, kMaxMotors> fb{};
-    const BusLimits lim{static_cast<float>(cfg.safety.kp_sdk_max),
-                        static_cast<float>(cfg.safety.kd_sdk_max),
-                        static_cast<float>(cfg.safety.tau_dog_max_rotor),
-                        cfg.safety.temp_max};
-
-    const auto period = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-        std::chrono::duration<double>(1.0 / cfg.loop_hz));
-    const auto t0 = std::chrono::steady_clock::now();
-    auto next = t0;
-    uint64_t cycles = 0;
-    uint64_t overruns = 0;
-
-    std::printf("dog: damping only; stand/trot/VMC not implemented yet.\n");
-    while (true) {
-        const double t = std::chrono::duration<double>(
-                             std::chrono::steady_clock::now() - t0)
-                             .count();
-        if (t >= o.seconds) break;
-
-        // Damping：kp=0、dq_des=0、tau_ff=0、kd>0；不是零 kd 自由轮。
-        for (int i = 0; i < kMaxMotors; ++i) {
-            cmd[i] = MotorCommand{};
-            cmd[i].q = 0.0f;
-            cmd[i].dq = 0.0f;
-            cmd[i].tau = 0.0f;
-            cmd[i].kp = 0.0f;
-            cmd[i].kd = static_cast<float>(cfg.motors[i].kd_sdk);
-        }
-
-        if (!bus->step(cmd.data(), fb.data(), cfg.num_motors, lim)) {
-            std::fprintf(stderr, "dog: bus/feedback fault at cycle %llu\n",
-                         static_cast<unsigned long long>(cycles));
-            break;
-        }
+int runAir(const Options& o, const RobotConfig& cfg) {
+    auto init = [&](std::vector<LegRig>& rigs) {
         for (int i = 0; i < kMaxLegs; ++i) {
             LegRig& r = rigs[i];
-            for (int j = 0; j < kDofPerLeg; ++j) {
-                r.fb[j] = fb[i * kDofPerLeg + j];
+            const Vec2 end = r.state.foot + Vec2(cfg.gait.stride, 0.0);
+            if (!r.leg.ik(end, r.q_hold)) {
+                std::fprintf(stderr, "air: target unreachable on leg %d\n", i);
+                return false;
             }
-            r.leg.update(r.fb, r.state);
+            if (!r.swing.start(r.state.foot, end, cfg.gait.swing_height,
+                               cfg.gait.swing_duration)) {
+                std::fprintf(stderr, "air: bad swing on leg %d\n", i);
+                return false;
+            }
+            r.swing_start_s =
+                cfg.gait.phase_offset[i] * 2.0 * cfg.gait.swing_duration;
         }
+        return true;
+    };
 
-        ++cycles;
-        next += period;
-        const auto now = std::chrono::steady_clock::now();
-        if (now > next) ++overruns;
-        sleepTo(next);
-        if ((cycles % 200) == 0) {
-            std::printf("dog: cycles=%llu t=%.2f q=(%.3f,%.3f)\n",
-                        static_cast<unsigned long long>(cycles), t,
-                        rigs[0].state.joint.q.x(), rigs[0].state.joint.q.y());
+    auto step = [&](double t, std::vector<LegRig>& rigs,
+                    std::array<MotorCommand, kMaxMotors>& cmd) {
+        for (int i = 0; i < kMaxLegs; ++i) {
+            LegRig& r = rigs[i];
+            Vec2 q = Vec2::Zero();
+            const double dt = t - r.swing_start_s;
+            if (dt >= 0.0 && dt < cfg.gait.swing_duration) {
+                Vec2 foot, vel, qi;
+                if (r.swing.sample(dt, foot, vel) && r.leg.ik(foot, qi)) {
+                    q = r.leg.clampJoint(qi);
+                }
+            } else if (dt >= cfg.gait.swing_duration) {
+                q = r.leg.clampJoint(r.q_hold);
+            }
+
+            r.controller.jointPos(q, r.joint);
+            r.leg.toMotor(r.joint, r.cmd);
+            r.controller.applyFirmwareGains(r.cmd);
+            cmd[i * kDofPerLeg] = r.cmd[0];
+            cmd[i * kDofPerLeg + 1] = r.cmd[1];
         }
-    }
-    bus->close();
-    std::printf("dog done: cycles=%llu overruns=%llu\n",
-                static_cast<unsigned long long>(cycles),
-                static_cast<unsigned long long>(overruns));
-    return 0;
+    };
+
+    return runLoop(o, cfg, "air", true, cfg.safety.tau_air_max_rotor,
+                   true, init, step);
+}
+
+int runDog(const Options& o, const RobotConfig& cfg) {
+    std::printf("dog: damping only; stand/trot/VMC not implemented yet.\n");
+
+    auto step = [&](double, std::vector<LegRig>&,
+                    std::array<MotorCommand, kMaxMotors>& cmd) {
+        for (int i = 0; i < kMaxMotors; ++i) {
+            cmd[i] = MotorCommand{};
+            cmd[i].kd = static_cast<float>(cfg.motors[i].kd_sdk);
+        }
+    };
+
+    return runLoop(o, cfg, "dog", false, cfg.safety.tau_dog_max_rotor,
+                   false, nullptr, step);
 }
 
 }  // namespace
@@ -415,7 +361,7 @@ int runDog(const Options& o, const RobotConfig& cfg) {
 int main(int argc, char** argv) {
     using namespace quadruped;
     try {
-        Options o = parse(argc, argv);
+        const Options o = parseArgs(argc, argv);
         RobotConfig cfg = makeConfig();
         if (o.sim) cfg.calibrated = true;
 

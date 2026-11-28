@@ -14,25 +14,33 @@ LegConfig makeLeg(const char* name, LegId id, double hip_x, double Lf,
     LegConfig l;
     l.name = name;
     l.id = id;
-    l.hip_xz = Vec2(hip_x, 0.0);
+    l.hip_xz = Vec2(hip_x, 0.0); //髋关节和脚尖相对机身中心点的安装位置
+
     l.L1 = 0.135;
     l.L2 = 0.260;
     l.Lf = Lf;
+    //L1大腿；L2小腿；Lf是后膝关节到脚尖球心的总长度
+
     l.alpha_rad = {rad(a0), rad(a1)};
     l.beta_rad = {rad(b0), rad(b1)};
     l.gamma_rad = rad(gamma);
-    l.axis_sign = {axis0, axis1};
+    //机械零位时，大腿，小腿，后膝关节到脚尖连线的初始绝对角度
+
+    l.axis_sign = {axis0, axis1};//电机正转与平面角度增减的方向关系
     l.fk_branch = fk;
     l.ik_branch = {ik0, ik1};
+    //五连杆双圆求交时的膝盖弯曲方向
+
     l.q_min_rad = {-1.57, -1.57};
     l.q_max_rad = {1.57, 1.57};
+    //两根主动大腿的软件摆角上限
     l.foot_y = foot_y;
     return l;
 }
 
 MotorConfig makeMotor(int slot, int port, LegId leg, int branch, int sign) {
     MotorConfig m;
-    m.slot = slot;
+    m.slot = slot;//程序数组下标
     m.id = slot;
     m.port = port;
     m.leg = leg;
@@ -40,8 +48,10 @@ MotorConfig makeMotor(int slot, int port, LegId leg, int branch, int sign) {
     m.sign = sign;
     m.gear = 6.33;
     m.zero = 0.0;
+
     m.kp_sdk = 0.45;
     m.kd_sdk = 0.02;
+    //电机固件内环默认的转子侧刚度与阻尼
     return m;
 }
 
@@ -51,7 +61,7 @@ RobotConfig makeConfig() {
     RobotConfig c;
     c.name = "gow_dog";
     c.mass = 8.108;
-    c.stand_height = 0.2253;
+    c.stand_height = 0.2253;//髋关节离地高度
     c.loop_hz = 200.0;
     c.calibrated = false;
 
@@ -93,15 +103,16 @@ RobotConfig makeConfig() {
     c.num_motors = 8;
 
     c.gait.swing_height = 0.045;
-    c.gait.swing_duration = 2.8;
-    c.gait.stride = 0.06;
-    c.gait.phase_offset = {0.0, 0.5, 0.5, 0.0};
+    c.gait.swing_duration = 2.8;//单次摆腿耗时
+    c.gait.stride = 0.06;//步幅
+    c.gait.phase_offset = {0.0, 0.5, 0.5, 0.0};//四腿步态相位差
 
     c.safety.kp_sdk_max = 0.60;
     c.safety.kd_sdk_max = 0.02;
+    //允许下发给电机固件的最大刚度和阻尼天花板
     c.safety.temp_max = 60.0;
-    c.safety.tau_air_max_rotor = 0.12;
-    c.safety.tau_dog_max_rotor = 0.40;
+    c.safety.tau_air_max_rotor = 0.12;//悬空模式转子最大力矩
+    c.safety.tau_dog_max_rotor = 0.40;//落地模式转子最大力矩
 
     return c;
 }
