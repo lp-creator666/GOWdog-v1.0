@@ -23,10 +23,10 @@ namespace {
 
 constexpr const char* kSimModel = "models/robot/robot_sim.xml";
 
-enum class Mode { Calib, Air, Dog };
+enum class Mode { Calib, Dog };
 
 struct Options {
-    Mode mode = Mode::Air;
+    Mode mode = Mode::Dog;
     bool real = false;
     bool sim = false;
     bool view = false;
@@ -37,12 +37,10 @@ void usage() {
     std::printf(
         "usage:\n"
         "  quadruped calib\n"
-        "  quadruped air  --real|--sim [--view] [--seconds S]\n"
         "  quadruped dog  --real|--sim [--view] [--seconds S]\n"
         "\n"
         "  calib: 8 motors at CAD zero, capture zero values, print C++ values.\n"
-        "  air:   8 motors, base suspended, P2 swing VMC test.\n"
-        "  dog:   8 motors, base free, P3 foot-spring stand.\n");
+        "  dog:   8 motors, base free, overlap Trot + local VMC.\n");
 }
 
 Options parseArgs(int argc, char** argv) {
@@ -55,8 +53,6 @@ Options parseArgs(int argc, char** argv) {
     const std::string mode = argv[1];
     if (mode == "calib") {
         o.mode = Mode::Calib;
-    } else if (mode == "air") {
-        o.mode = Mode::Air;
     } else if (mode == "dog") {
         o.mode = Mode::Dog;
     } else if (mode == "--help" || mode == "-h") {
@@ -92,7 +88,7 @@ Options parseArgs(int argc, char** argv) {
     if (o.mode == Mode::Calib) {
         if (o.real || o.sim) throw std::runtime_error("calib is real-only");
     } else if (o.real == o.sim) {
-        throw std::runtime_error("air/dog need exactly one of --real/--sim");
+        throw std::runtime_error("dog needs exactly one of --real/--sim");
     }
     return o;
 }
@@ -105,9 +101,6 @@ struct LegRig {
     std::array<MotorCommand, kDofPerLeg> cmd;
     std::array<MotorFeedback, kDofPerLeg> fb;
     SwingTrajectory swing;
-    Vec2 q_hold = Vec2::Zero();
-    Vec2 vmc_target = Vec2::Zero();
-    double swing_start_s = 0.0;
 
     // 1C 自由 base Trot
     Vec2 nominal_foot = Vec2::Zero(); // q=0 时的足端局部位置
@@ -136,16 +129,15 @@ std::vector<LegRig> makeRigs(const RobotConfig& cfg) {
     return rigs;
 }
 
-std::unique_ptr<MotorBus> openBus(const Options& o, const RobotConfig& cfg,
-                                  bool suspended) {
-    // 足端球半径 0.018 m，再留 2 mm 间隙；dog 从这里落地，air 用 keyframe 的 0.6 m。
+std::unique_ptr<MotorBus> openBus(const Options& o, const RobotConfig& cfg) {
+    // 足端球半径 0.018 m，再留 2 mm 间隙。
     constexpr double kFootRadius = 0.018;
     constexpr double kFootClearance = 0.002;
     const double dog_base_z = cfg.stand_height + kFootRadius + kFootClearance;
 
     std::unique_ptr<MotorBus> bus;
     if (o.sim) {
-        bus = makeSimBus(kSimModel, cfg.loop_hz, o.view, suspended, dog_base_z);
+        bus = makeSimBus(kSimModel, cfg.loop_hz, o.view, dog_base_z);
         if (!bus) {
             throw std::runtime_error(
                 "sim backend not built; use build-sim with MuJoCo");
@@ -210,7 +202,7 @@ int runCalib(const RobotConfig& cfg) {
         }
     }
     std::printf("c.calibrated = true;\n");
-    std::printf("\nThen rebuild before air/dog --real.\n");
+    std::printf("\nThen rebuild before dog --real.\n");
     return ok ? 0 : 2;
 }
 
@@ -255,14 +247,14 @@ using StepFn = std::function<void(
     const BaseState&)>;
 
 int runLoop(const Options& o, const RobotConfig& cfg, const char* tag,
-            bool suspended, double tau_max, bool init_state,
+            double tau_max, bool init_state,
             InitFn init_fn, StepFn step_fn) {
     if (!o.sim && !cfg.calibrated) {
         std::fprintf(stderr, "%s: robot.calibrated is false; run calib first\n", tag);
         return 2;
     }
 
-    std::unique_ptr<MotorBus> bus = openBus(o, cfg, suspended);
+    std::unique_ptr<MotorBus> bus = openBus(o, cfg);
     std::vector<LegRig> rigs = makeRigs(cfg);
     std::array<MotorCommand, kMaxMotors> cmd{};
     std::array<MotorFeedback, kMaxMotors> fb{};
@@ -354,61 +346,6 @@ int runLoop(const Options& o, const RobotConfig& cfg, const char* tag,
                 static_cast<unsigned long long>(overruns),
                 static_cast<unsigned long long>(st.errors));
     return 0;
-}
-
-int runAir(const Options& o, const RobotConfig& cfg) {
-    auto init = [&](std::vector<LegRig>& rigs) {
-        for (int i = 0; i < kMaxLegs; ++i) {
-            LegRig& r = rigs[i];
-            // P2: 每条腿从自己的初始足端位置开始，摆向身体前方 stride。
-            r.vmc_target = r.state.foot;
-            const Vec2 end = r.state.foot + Vec2(cfg.gait.stride, 0.0);
-            if (!r.swing.start(r.state.foot, end, cfg.gait.swing_height,
-                               cfg.gait.swing_duration)) {
-                return false;
-            }
-            // 当前只有两对腿顺序摆一次：一对在 0，另一对在 T。
-            r.swing_start_s = cfg.gait.phase_offset[i] * 2.0 *
-                              cfg.gait.swing_duration;
-        }
-        return true;
-    };
-
-    auto step = [&](double t, std::vector<LegRig>& rigs,
-                    std::array<MotorCommand, kMaxMotors>& cmd,
-                    const BaseState&) {
-        for (int i = 0; i < kMaxLegs; ++i) {
-            LegRig& r = rigs[i];
-
-            const double local = t - r.swing_start_s;
-            Vec2 p_des = r.vmc_target;
-            Vec2 v_des = Vec2::Zero();
-            if (local >= 0.0) {
-                if (!r.swing.sample(local, p_des, v_des)) {
-                    p_des = r.vmc_target;
-                    v_des = Vec2::Zero();
-                }
-            }
-
-            r.controller.footImpedance(
-                r.state, p_des, v_des, Vec2::Zero(),
-                cfg.vmc.kp_air, cfg.vmc.kd_air, r.joint);
-
-            r.leg.toMotor(r.joint, r.cmd);
-
-            // VMC 是纯力矩控制：固件 kp 必须为 0，kd 只保留极小值。
-            for (int j = 0; j < kDofPerLeg; ++j) {
-                r.cmd[j].kp = 0.0f;
-                r.cmd[j].kd = static_cast<float>(cfg.vmc.kd_sdk);
-            }
-
-            cmd[i * kDofPerLeg] = r.cmd[0];
-            cmd[i * kDofPerLeg + 1] = r.cmd[1];
-        }
-    };
-
-    return runLoop(o, cfg, "air", true, cfg.safety.tau_air_max_rotor,
-                   true, init, step);
 }
 
 int runDog(const Options& o, const RobotConfig& cfg) {
@@ -526,7 +463,7 @@ int runDog(const Options& o, const RobotConfig& cfg) {
         }
     };
 
-    return runLoop(o, cfg, "dog", false, cfg.safety.tau_dog_max_rotor,
+    return runLoop(o, cfg, "dog", cfg.safety.tau_dog_max_rotor,
                    true, init, step);
 }
 
@@ -541,7 +478,6 @@ int main(int argc, char** argv) {
         if (o.sim) cfg.calibrated = true;
 
         if (o.mode == Mode::Calib) return runCalib(cfg);
-        if (o.mode == Mode::Air) return runAir(o, cfg);
         return runDog(o, cfg);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "quadruped: %s\n", e.what());

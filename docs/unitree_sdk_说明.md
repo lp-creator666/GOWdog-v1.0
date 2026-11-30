@@ -200,20 +200,19 @@ public:
 - 固定 `n=8`（4 腿 × 2 台）；没有单腿台架模式。
 - `step()` 做命令有限值、`kp/kd/tau_rotor` 限幅、`exchange`、反馈 `valid/mode/error/temp` 检查；失败返回 false。
 - q/dq 关节限位不在这里，由 `main` 在写命令前 clamp。
-- `makeUnitreeBus()` 返回实机后端；`makeSimBus(path,loop_hz,view,suspended)` 返回 MuJoCo 后端（普通 build 里是 nullptr）。
+- `makeUnitreeBus()` 返回实机后端；`makeSimBus(path,loop_hz,view,base_z)` 返回 MuJoCo 后端（普通 build 里是 nullptr）。
 
 ### 5.4 两个后端
 
 - `src/unitree_bus.cpp`：官方 SDK 的 4 个 `SerialPort`（`bus.ports`），按 `(leg,branch)` 的 `MotorConfig.port` 分发；每条通道 2 台，逐台 `sendRecv`；只有这个文件 include SDK。
-- `src/sim_bus.cpp`：`robot_sim.xml` 的 8 个 torque actuator；`suspended=true` 时 `suspension_weld` 保持 active，`false` 时释放；200 Hz 控制、1 ms 物理步长、每拍 5 子步，每个子步重算固件 PD。
+- `src/sim_bus.cpp`：`robot_sim.xml` 的 8 个 torque actuator；base 为自由关节，启动时设置 `qpos[2]=0.2453 m`；200 Hz 控制、1 ms 物理步长、每拍 5 子步，每个子步重算固件 PD。
 - `--view` 只给 `SimBus` 用，需要 GLFW/OpenGL 和桌面显示。
 
-### 5.5 air/dog 怎么用
+### 5.5 dog 怎么用
 
-- `air`：8 台，base 由 `suspension_weld` 固定，四腿 `FL+RR` / `FR+RL` 两对摆动。
-- `dog`：8 台，释放 weld，base 从 0.2453 m 自由落地；P3 足端弹簧 + `-mg/4` 前馈站立。
+- `dog`：8 台，base 从 0.2453 m 自由落地；P3 足端弹簧 + `-mg/4` 前馈站立。
 - 没有 `RobotModel`/`Fsm`/`StateEstimator`/足端力；这些到整狗阶段再加。
-- 单腿台架入口 `bench_main` 已删除；单腿调试用 `air --real/--sim`，当前 `air` 四腿同时参与。
+- 单腿台架入口 `bench_main` 已删除；单腿调试用 `dog --sim`，当前四腿同时参与。
 
 ## 6. 为什么不做 B
 

@@ -121,19 +121,13 @@ RobotConfig makeConfig() {
     c.gait.period = period;
     c.gait.duty = duty;
     c.gait.swing_height = swing_height;
-    c.gait.swing_duration = 0.30; // air 模式使用
-    c.gait.stride = 0.05;         // air 模式使用
     c.gait.phase_offset = {0.0, 0.5, 0.5, 0.0};
 
     c.safety.kp_sdk_max = 0.60;
     c.safety.kd_sdk_max = 0.02;
     //允许下发给电机固件的最大刚度和阻尼天花板
     c.safety.temp_max = 60.0;
-    c.safety.tau_air_max_rotor = 0.12;//悬空模式转子最大力矩
     c.safety.tau_dog_max_rotor = 0.40;//落地模式转子最大力矩
-
-    c.vmc.kp_air = {80.0, 80.0};
-    c.vmc.kd_air = {4.0, 4.0};
 
     c.vmc.kp_dog = {100.0, 380.0};
     c.vmc.kd_dog = {10.0, 22.0};

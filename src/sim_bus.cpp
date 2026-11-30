@@ -38,12 +38,11 @@ double clampToRange(double value, double lo, double hi) {
 // 内部把转子侧 PD 换成关节力矩写进 MuJoCo ctrl，再把关节状态换回转子侧。
 class SimBus final : public MotorBus {
 public:
-    SimBus(std::string model_path, double loop_hz, bool view, bool suspended,
+    SimBus(std::string model_path, double loop_hz, bool view,
            double base_z)
         : model_path_(std::move(model_path)),
           loop_hz_(loop_hz),
           view_(view),
-          suspended_(suspended),
           base_z_(base_z) {}
 
     ~SimBus() override { close(); }
@@ -77,15 +76,7 @@ public:
             return false;
         }
 
-        // air：base 由 suspension_weld 固定；dog：释放 weld，base 自由下落。
-        const int weld = mj_name2id(model_, mjOBJ_EQUALITY, "suspension_weld");
-        if (weld < 0) {
-            std::fprintf(stderr, "[sim] equality 'suspension_weld' not found\n");
-            close();
-            return false;
-        }
-        std::printf("[sim] suspension_weld=%s\n", suspended_ ? "active" : "released");
-
+        // 仿真模型的 base 为自由关节，从站立高度开始。
         for (int i = 0; i < n; ++i) {
             const MotorConfig& m = motors[i];
             if (m.branch != 0 && m.branch != 1) {
@@ -143,10 +134,7 @@ public:
         } else {
             mj_resetData(model_, data_);
         }
-        data_->eq_active[weld] = suspended_ ? 1 : 0;
-        if (!suspended_) {
-            data_->qpos[2] = base_z_;
-        }
+        data_->qpos[2] = base_z_;
         mj_forward(model_, data_);
         std::printf("[sim] base_z=%.4f m\n", data_->qpos[2]);
 
@@ -421,7 +409,6 @@ private:
     std::string model_path_;
     double loop_hz_ = 0.0;
     bool view_ = false;
-    bool suspended_ = true;
     double base_z_ = 0.0;
     mjModel* model_ = nullptr;
     mjData* data_ = nullptr;
@@ -453,14 +440,13 @@ private:
 
 std::unique_ptr<MotorBus> makeSimBus(const std::string& model_path,
                                      double loop_hz, bool view,
-                                     bool suspended, double base_z) {
+                                     double base_z) {
 #if defined(QUADRUPED_WITH_SIM)
-    return std::make_unique<SimBus>(model_path, loop_hz, view, suspended, base_z);
+    return std::make_unique<SimBus>(model_path, loop_hz, view, base_z);
 #else
     (void)model_path;
     (void)loop_hz;
     (void)view;
-    (void)suspended;
     (void)base_z;
     return nullptr;
 #endif

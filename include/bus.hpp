@@ -81,10 +81,9 @@ public:
 
 std::unique_ptr<MotorBus> makeUnitreeBus();
 
-// air=true 时把 suspension_weld 设为 active；dog=false 时释放。
-// dog 从 base_z 的站立高度开始；air 忽略 base_z，用 keyframe 的 0.6 m。
+// dog 从 base_z 的站立高度开始；base 为自由关节。
 std::unique_ptr<MotorBus> makeSimBus(const std::string& model_path,
                                      double loop_hz, bool view,
-                                     bool suspended, double base_z);
+                                     double base_z);
 
 }  // namespace quadruped

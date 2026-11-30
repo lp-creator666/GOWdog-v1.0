@@ -6,9 +6,7 @@
   <!--
     最终仿真模型（sim），从 robot_fixed.xml 派生：
       - 几何/质量/惯量/关节轴向沿用 robot_fixed.xml；base 增加 freejoint
-      - suspension_weld 默认 active=true，base 固定在 z=0.6，四足离地约 0.53 m
-      - 落地调试时把 equality "suspension_weld" 的 active 置 0
-        （或运行时 mjData.eq_active[eq_id]=0），base 自由下落
+      - base 为自由关节
       - 8 个 torque actuator（FL/FR/RL/RR 各 rear/front），不再使用 position actuator
       - 足端 site 处加 contact sphere；floor 在 z=0；不直接用 mesh 底做接触
       - 执行器命名与 config 的 slot/branch 对应：M1=rear, M2=front
@@ -51,15 +49,7 @@
     <geom name="floor" type="plane" size="3 3 0.1" pos="0 0 0"
           material="floor_mat" friction="1 0.005 0.0001"
           contype="1" conaffinity="1"/>
-    <!-- suspension_weld 的目标相对位姿在编译时确定：
-         要让 base 浮在 z=0.6，suspension 放世界原点，
-         base body 和 keyframe 的 base qpos 都取 0.6。 -->
-    <body name="suspension" pos="0 0 0">
-      <inertial pos="0 0 0" mass="0.1" diaginertia="0.001 0.001 0.001"/>
-      <geom name="suspension_anchor" type="sphere" size="0.005"
-            rgba="0 0 0 0" contype="0" conaffinity="0"/>
-    </body>
-    <body name="base_link" pos="0 0 0.6">
+    <body name="base_link" pos="0 0 0.2453">
       <freejoint name="root"/>
       <inertial pos="0 0 0" mass="6.8" quat="1 0 0 0" diaginertia="0.16305035 0.26628574 0.41724454"/>
       <geom name="base_link_mesh_1" type="mesh" contype="0" conaffinity="0" mesh="part_001_solid_001" pos="0 0.11507698 -0.16332698" euler="0 0 0" group="1"/>
@@ -182,9 +172,6 @@
     <connect name="closure_003" solref="0.004 1" solimp="0.99 0.999 0.0001 0.5 2" site1="closure_003_a_site" site2="closure_003_b_site"/>
     <connect name="closure_004" solref="0.004 1" solimp="0.99 0.999 0.0001 0.5 2" site1="closure_004_a_site" site2="closure_004_b_site"/>
     <connect name="closure_005" solref="0.004 1" solimp="0.99 0.999 0.0001 0.5 2" site1="closure_005_a_site" site2="closure_005_b_site"/>
-    <!-- active=true 浮空固定；落地调试时置 active=0（或 mjData.eq_active 对应项=0） -->
-    <weld name="suspension_weld" body1="suspension" body2="base_link" active="true"
-          solref="0.004 1" solimp="0.99 0.999 0.0001 0.5 2"/>
   </equality>
   <actuator>
     <motor name="FL_M1_tau" joint="FL_thigh_rear_joint" gear="1"
@@ -214,7 +201,7 @@
   </actuator>
   <keyframe>
     <key name="stand"
-         qpos="0 0 0.6 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"
+         qpos="0 0 0.2453 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"
          ctrl="0 0 0 0 0 0 0 0"/>
   </keyframe>
 </mujoco>

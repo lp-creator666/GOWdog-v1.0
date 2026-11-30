@@ -54,13 +54,10 @@ struct MotorConfig {
     double kd_sdk = 0.0;
 };
 
-// 单腿摆动参数：air 模式直接复用。
 struct GaitConfig {
     double period = 0.55;          // s，一个完整 Trot 周期
     double duty = 0.64;            // 支撑相占比，>0.5 形成四脚重叠
     double swing_height = 0.032;   // m
-    double swing_duration = 0.30;  // s，air 模式使用
-    double stride = 0.05;          // m
     std::array<double, kMaxLegs> phase_offset{0.0, 0.5, 0.5, 0.0};
 };
 
@@ -69,14 +66,11 @@ struct SafetyConfig {
     double kp_sdk_max = 0.60;
     double kd_sdk_max = 0.02;
     double temp_max = 60.0;
-    double tau_air_max_rotor = 0.12;
     double tau_dog_max_rotor = 0.40;
 };
 
 struct VmcConfig
 {
-    Vec2 kp_air{80.0,80.0};     //N/m
-    Vec2 kd_air{4.0, 4.0};      // N·s/m
     Vec2 kp_dog{100.0, 350.0};      // 支撑腿：水平软、竖直硬
     Vec2 kd_dog{8.0, 12.0};
     Vec2 kp_swing{250.0, 400.0};    // 摆动腿：更硬的跟踪
