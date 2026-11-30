@@ -20,6 +20,7 @@ struct BusStats {
     uint32_t max_exchange_us = 0;
 };
 
+
 // 总线级硬限幅。关节 q/dq 的限位在 main 里做，不在这里。
 struct BusLimits {
     float kp_max = 0.60f;
@@ -27,6 +28,14 @@ struct BusLimits {
     float tau_rotor_max = 0.40f;
     double temp_max = 60.0;
 };
+
+struct BaseState
+{
+    Vec2 vel_body{0.0,0.0}; //机身航向系速度
+    double yaw = 0.0;
+    bool valid = false;
+};
+
 
 class MotorBus {
 public:
@@ -36,6 +45,9 @@ public:
     virtual void close() = 0;
     virtual bool exchange(const MotorCommand* cmd, MotorFeedback* fb, int n) = 0;
     virtual BusStats stats() const = 0;
+
+
+    virtual bool baseState(BaseState&) const { return false; }
 
     // 限幅 + 交换 + 反馈检查。失败返回 false；调用方停循环/断使能。
     bool step(MotorCommand* cmd, MotorFeedback* fb, int n,
@@ -70,8 +82,9 @@ public:
 std::unique_ptr<MotorBus> makeUnitreeBus();
 
 // air=true 时把 suspension_weld 设为 active；dog=false 时释放。
+// dog 从 base_z 的站立高度开始；air 忽略 base_z，用 keyframe 的 0.6 m。
 std::unique_ptr<MotorBus> makeSimBus(const std::string& model_path,
                                      double loop_hz, bool view,
-                                     bool suspended);
+                                     bool suspended, double base_z);
 
 }  // namespace quadruped

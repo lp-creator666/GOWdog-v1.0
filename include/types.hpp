@@ -67,7 +67,9 @@ struct LegState {
     JointState joint;
     Vec2 foot{0.0, 0.0};
     Vec2 foot_vel{0.0, 0.0};
+    Mat2 J{Mat2::Zero()};
     bool valid = false;
+    bool jac_valid = false;
 };
 
 }  // namespace quadruped

@@ -20,6 +20,8 @@ public:
     bool update(const std::array<MotorFeedback, 2>& fb, LegState& out);
     void toMotor(const JointCommand& cmd, std::array<MotorCommand, 2>& out) const;
 
+    bool inLimits(const Vec2& q) const;
+
     void reset();
     void setRef(const Vec2& q);  // 标定后设置绝对零位参考
 

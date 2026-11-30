@@ -155,10 +155,11 @@ bool Leg::update(const std::array<MotorFeedback, 2>& fb, LegState& out) {
     if (!fk(out.joint.q, out.foot)) return false;
     out.valid = true;
 
-    Mat2 J;
-    if (jacobian(out.joint.q, J)) {
-        out.foot_vel = J * out.joint.dq;
+    out.jac_valid = jacobian(out.joint.q, out.J);
+    if (out.jac_valid) {
+        out.foot_vel = out.J * out.joint.dq;
     }
+
     return true;
 }
 
@@ -169,6 +170,11 @@ void Leg::toMotor(const JointCommand& cmd, std::array<MotorCommand, 2>& out) con
         out[i].dq = static_cast<float>(m_[i].sign * m_[i].gear * cmd.dq_des[i]);
         out[i].tau = static_cast<float>(m_[i].sign * cmd.tau_ff[i] / m_[i].gear);
     }
+}
+
+bool Leg::inLimits(const Vec2& q) const {
+    return q[0] >= cfg_.q_min_rad[0] && q[0] <= cfg_.q_max_rad[0] &&
+           q[1] >= cfg_.q_min_rad[1] && q[1] <= cfg_.q_max_rad[1];
 }
 
 void Leg::reset() {
@@ -182,5 +188,6 @@ void Leg::setRef(const Vec2& q) {
         inited_[i] = true;
     }
 }
+
 
 }  // namespace quadruped

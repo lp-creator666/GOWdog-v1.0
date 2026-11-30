@@ -211,7 +211,7 @@ public:
 ### 5.5 air/dog 怎么用
 
 - `air`：8 台，base 由 `suspension_weld` 固定，四腿 `FL+RR` / `FR+RL` 两对摆动。
-- `dog`：8 台，释放 weld，base 自由；当前只 Damping。
+- `dog`：8 台，释放 weld，base 从 0.2453 m 自由落地；P3 足端弹簧 + `-mg/4` 前馈站立。
 - 没有 `RobotModel`/`Fsm`/`StateEstimator`/足端力；这些到整狗阶段再加。
 - 单腿台架入口 `bench_main` 已删除；单腿调试用 `air --real/--sim`，当前 `air` 四腿同时参与。
 

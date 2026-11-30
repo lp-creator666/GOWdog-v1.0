@@ -41,8 +41,8 @@ void usage() {
         "  quadruped dog  --real|--sim [--view] [--seconds S]\n"
         "\n"
         "  calib: 8 motors at CAD zero, capture zero values, print C++ values.\n"
-        "  air:   8 motors, base suspended, four-leg swing test.\n"
-        "  dog:   8 motors, base free, damping only (VMC later).\n");
+        "  air:   8 motors, base suspended, P2 swing VMC test.\n"
+        "  dog:   8 motors, base free, P3 foot-spring stand.\n");
 }
 
 Options parseArgs(int argc, char** argv) {
@@ -106,7 +106,15 @@ struct LegRig {
     std::array<MotorFeedback, kDofPerLeg> fb;
     SwingTrajectory swing;
     Vec2 q_hold = Vec2::Zero();
+    Vec2 vmc_target = Vec2::Zero();
     double swing_start_s = 0.0;
+
+    // 1C 自由 base Trot
+    Vec2 nominal_foot = Vec2::Zero(); // q=0 时的足端局部位置
+    Vec2 stance_foot = Vec2::Zero();  // 本次支撑落点
+    Vec2 swing_target = Vec2::Zero(); // 本次摆动目标
+    bool swing_prev = false;
+    double ff_z = 0.0;
 
     LegRig(const LegConfig& lc, const MotorConfig& rear, const MotorConfig& front)
         : leg(lc, rear, front), controller({rear, front}) {}
@@ -130,9 +138,14 @@ std::vector<LegRig> makeRigs(const RobotConfig& cfg) {
 
 std::unique_ptr<MotorBus> openBus(const Options& o, const RobotConfig& cfg,
                                   bool suspended) {
+    // 足端球半径 0.018 m，再留 2 mm 间隙；dog 从这里落地，air 用 keyframe 的 0.6 m。
+    constexpr double kFootRadius = 0.018;
+    constexpr double kFootClearance = 0.002;
+    const double dog_base_z = cfg.stand_height + kFootRadius + kFootClearance;
+
     std::unique_ptr<MotorBus> bus;
     if (o.sim) {
-        bus = makeSimBus(kSimModel, cfg.loop_hz, o.view, suspended);
+        bus = makeSimBus(kSimModel, cfg.loop_hz, o.view, suspended, dog_base_z);
         if (!bus) {
             throw std::runtime_error(
                 "sim backend not built; use build-sim with MuJoCo");
@@ -201,9 +214,45 @@ int runCalib(const RobotConfig& cfg) {
     return ok ? 0 : 2;
 }
 
+bool hasJointMargin(const Vec2& q, const LegConfig& lc, double margin) {
+    return q.x() >= lc.q_min_rad[0] + margin &&
+           q.x() <= lc.q_max_rad[0] - margin &&
+           q.y() >= lc.q_min_rad[1] + margin &&
+           q.y() <= lc.q_max_rad[1] - margin;
+}
+
+bool makeRaibertTarget(const LegRig& r,
+                       const LegConfig& lc,
+                       const BaseState& base,
+                       const RobotConfig& cfg,
+                       Vec2& target) {
+    const double T = cfg.gait.period * cfg.gait.duty;
+    const double omega = std::sqrt(9.81 / cfg.stand_height);
+    const double v = base.valid ? base.vel_body.x() : 0.0;
+
+    const double ff = (v / omega) * std::tanh(0.5 * omega * T);
+
+    target.x() = r.nominal_foot.x()
+               + ff
+               + cfg.vmc.raibert_kp * (v - cfg.vmc.v_ref);
+    target.y() = r.nominal_foot.y();
+
+    for (int k = 0; k < 12; ++k) {
+        Vec2 q;
+        if (r.leg.ik(target, q) &&
+            hasJointMargin(q, lc, cfg.vmc.ik_margin)) {
+            return true;
+        }
+        target.x() = r.nominal_foot.x()
+                   + 0.7 * (target.x() - r.nominal_foot.x());
+    }
+    return false;
+}
+
 using InitFn = std::function<bool(std::vector<LegRig>&)>;
 using StepFn = std::function<void(
-    double, std::vector<LegRig>&, std::array<MotorCommand, kMaxMotors>&)>;
+    double, std::vector<LegRig>&, std::array<MotorCommand, kMaxMotors>&,
+    const BaseState&)>;
 
 int runLoop(const Options& o, const RobotConfig& cfg, const char* tag,
             bool suspended, double tau_max, bool init_state,
@@ -217,6 +266,7 @@ int runLoop(const Options& o, const RobotConfig& cfg, const char* tag,
     std::vector<LegRig> rigs = makeRigs(cfg);
     std::array<MotorCommand, kMaxMotors> cmd{};
     std::array<MotorFeedback, kMaxMotors> fb{};
+    BaseState base;
 
     if (init_state) {
         if (!bus->exchange(cmd.data(), fb.data(), cfg.num_motors)) {
@@ -229,6 +279,11 @@ int runLoop(const Options& o, const RobotConfig& cfg, const char* tag,
             rigs[i].fb = {fb[i * kDofPerLeg], fb[i * kDofPerLeg + 1]};
             if (!rigs[i].leg.update(rigs[i].fb, rigs[i].state)) {
                 std::fprintf(stderr, "%s: initial state invalid on leg %d\n", tag, i);
+                bus->close();
+                return 2;
+            }
+            if (!rigs[i].leg.inLimits(rigs[i].state.joint.q)) {
+                std::fprintf(stderr, "%s: initial joint limit on leg %d\n", tag, i);
                 bus->close();
                 return 2;
             }
@@ -255,7 +310,7 @@ int runLoop(const Options& o, const RobotConfig& cfg, const char* tag,
             std::chrono::steady_clock::now() - t0).count();
         if (t >= o.seconds) break;
 
-        step_fn(t, rigs, cmd);
+        step_fn(t, rigs, cmd, base);
 
         if (!bus->step(cmd.data(), fb.data(), cfg.num_motors, lim)) {
             std::fprintf(stderr, "%s: bus/feedback fault at cycle %llu\n",
@@ -269,18 +324,26 @@ int runLoop(const Options& o, const RobotConfig& cfg, const char* tag,
                 bus->close();
                 return 2;
             }
+            if (!rigs[i].leg.inLimits(rigs[i].state.joint.q)) {
+                std::fprintf(stderr, "%s: joint limit on leg %d\n", tag, i);
+                bus->close();
+                return 2;
+            }
         }
+
+        bus->baseState(base);
 
         ++cycles;
         next += period;
         if (std::chrono::steady_clock::now() > next) ++overruns;
         std::this_thread::sleep_until(next);
 
-        if ((cycles % 200) == 0) {
+        if ((cycles % 50) == 0) {
             const auto& s = rigs[0].state;
-            std::printf("%s: cycles=%llu t=%.2f q=(%.3f,%.3f) foot=(%.3f,%.3f)\n",
+            std::printf("%s: cycles=%llu t=%.2f q=(%.3f,%.3f) foot=(%.3f,%.3f) base_v=%.3f valid=%d\n",
                         tag, static_cast<unsigned long long>(cycles), t,
-                        s.joint.q.x(), s.joint.q.y(), s.foot.x(), s.foot.y());
+                        s.joint.q.x(), s.joint.q.y(), s.foot.x(), s.foot.y(),
+                        base.vel_body.x(), base.valid ? 1 : 0);
         }
     }
 
@@ -297,40 +360,48 @@ int runAir(const Options& o, const RobotConfig& cfg) {
     auto init = [&](std::vector<LegRig>& rigs) {
         for (int i = 0; i < kMaxLegs; ++i) {
             LegRig& r = rigs[i];
+            // P2: 每条腿从自己的初始足端位置开始，摆向身体前方 stride。
+            r.vmc_target = r.state.foot;
             const Vec2 end = r.state.foot + Vec2(cfg.gait.stride, 0.0);
-            if (!r.leg.ik(end, r.q_hold)) {
-                std::fprintf(stderr, "air: target unreachable on leg %d\n", i);
-                return false;
-            }
             if (!r.swing.start(r.state.foot, end, cfg.gait.swing_height,
                                cfg.gait.swing_duration)) {
-                std::fprintf(stderr, "air: bad swing on leg %d\n", i);
                 return false;
             }
-            r.swing_start_s =
-                cfg.gait.phase_offset[i] * 2.0 * cfg.gait.swing_duration;
+            // 当前只有两对腿顺序摆一次：一对在 0，另一对在 T。
+            r.swing_start_s = cfg.gait.phase_offset[i] * 2.0 *
+                              cfg.gait.swing_duration;
         }
         return true;
     };
 
     auto step = [&](double t, std::vector<LegRig>& rigs,
-                    std::array<MotorCommand, kMaxMotors>& cmd) {
+                    std::array<MotorCommand, kMaxMotors>& cmd,
+                    const BaseState&) {
         for (int i = 0; i < kMaxLegs; ++i) {
             LegRig& r = rigs[i];
-            Vec2 q = Vec2::Zero();
-            const double dt = t - r.swing_start_s;
-            if (dt >= 0.0 && dt < cfg.gait.swing_duration) {
-                Vec2 foot, vel, qi;
-                if (r.swing.sample(dt, foot, vel) && r.leg.ik(foot, qi)) {
-                    q = r.leg.clampJoint(qi);
+
+            const double local = t - r.swing_start_s;
+            Vec2 p_des = r.vmc_target;
+            Vec2 v_des = Vec2::Zero();
+            if (local >= 0.0) {
+                if (!r.swing.sample(local, p_des, v_des)) {
+                    p_des = r.vmc_target;
+                    v_des = Vec2::Zero();
                 }
-            } else if (dt >= cfg.gait.swing_duration) {
-                q = r.leg.clampJoint(r.q_hold);
             }
 
-            r.controller.jointPos(q, r.joint);
+            r.controller.footImpedance(
+                r.state, p_des, v_des, Vec2::Zero(),
+                cfg.vmc.kp_air, cfg.vmc.kd_air, r.joint);
+
             r.leg.toMotor(r.joint, r.cmd);
-            r.controller.applyFirmwareGains(r.cmd);
+
+            // VMC 是纯力矩控制：固件 kp 必须为 0，kd 只保留极小值。
+            for (int j = 0; j < kDofPerLeg; ++j) {
+                r.cmd[j].kp = 0.0f;
+                r.cmd[j].kd = static_cast<float>(cfg.vmc.kd_sdk);
+            }
+
             cmd[i * kDofPerLeg] = r.cmd[0];
             cmd[i * kDofPerLeg + 1] = r.cmd[1];
         }
@@ -341,18 +412,122 @@ int runAir(const Options& o, const RobotConfig& cfg) {
 }
 
 int runDog(const Options& o, const RobotConfig& cfg) {
-    std::printf("dog: damping only; stand/trot/VMC not implemented yet.\n");
+    std::printf("dog: 1C overlap Trot, local VMC (no body VMC/IMU).\n");
 
-    auto step = [&](double, std::vector<LegRig>&,
-                    std::array<MotorCommand, kMaxMotors>& cmd) {
-        for (int i = 0; i < kMaxMotors; ++i) {
-            cmd[i] = MotorCommand{};
-            cmd[i].kd = static_cast<float>(cfg.motors[i].kd_sdk);
+    constexpr double kStandTime = 0.5;  // 先四腿站稳，再进入 Trot
+    constexpr double kFfRamp = 0.02;    // 20 ms 前馈过渡
+    const double period = cfg.gait.period;
+    const double duty = cfg.gait.duty;
+    const double T_swing = period * (1.0 - duty);
+    const double dt = 1.0 / cfg.loop_hz;
+    const double g = 9.81;
+
+    auto init = [&](std::vector<LegRig>& rigs) {
+        for (int i = 0; i < kMaxLegs; ++i) {
+            LegRig& r = rigs[i];
+            r.nominal_foot = r.state.foot;
+            r.stance_foot = r.state.foot;
+            r.swing_target = r.state.foot;
+            r.swing_prev = false;
+            r.ff_z = -cfg.mass * g / kMaxLegs;
+        }
+        return true;
+    };
+
+    auto step = [&](double t, std::vector<LegRig>& rigs,
+                    std::array<MotorCommand, kMaxMotors>& cmd,
+                    const BaseState& base) {
+        const bool trot = t >= kStandTime;
+
+        std::array<bool, kMaxLegs> stance{};
+        std::array<double, kMaxLegs> phase{};
+        int n_stance = 0;
+        for (int i = 0; i < kMaxLegs; ++i) {
+            if (trot) {
+                double p = std::fmod((t - kStandTime) / period +
+                                     cfg.gait.phase_offset[i], 1.0);
+                if (p < 0.0) p += 1.0;
+                phase[i] = p;
+                stance[i] = p < duty;
+            } else {
+                stance[i] = true;
+                phase[i] = 0.0;
+            }
+            if (stance[i]) ++n_stance;
+        }
+        n_stance = std::max(n_stance, 1);
+        const double ff_stance = -cfg.mass * g / n_stance;
+
+        for (int i = 0; i < kMaxLegs; ++i) {
+            LegRig& r = rigs[i];
+            const bool is_stance = stance[i];
+            const bool is_swing = trot && !is_stance;
+
+            Vec2 p_des = r.stance_foot;
+            Vec2 v_des = Vec2::Zero();
+            double ff_z_target = is_stance ? ff_stance : 0.0;
+
+            if (is_swing) {
+                if (!r.swing_prev) {
+                    Vec2 target;
+                    if (!makeRaibertTarget(r, cfg.legs[i], base, cfg, target)) {
+                        target = r.nominal_foot;
+                    }
+                    if (!r.swing.start(r.state.foot, target,
+                                       cfg.gait.swing_height, T_swing)) {
+                        target = r.nominal_foot;
+                        r.swing.start(r.state.foot, target,
+                                      cfg.gait.swing_height, T_swing);
+                    }
+                    r.swing_target = target;
+                    r.swing_prev = true;
+                }
+
+                const double local = (phase[i] - duty) * period;
+                if (!r.swing.sample(local, p_des, v_des)) {
+                    p_des = r.swing_target;
+                    v_des = Vec2::Zero();
+                }
+            } else {
+                if (r.swing_prev) {
+                    // 触地那一拍锁实际足端 x，z 用名义高度。
+                    r.stance_foot.x() = r.state.foot.x();
+                    r.stance_foot.y() = r.nominal_foot.y();
+                    r.swing_prev = false;
+                }
+                if (trot) {
+                    r.stance_foot.x() -= cfg.vmc.v_ref * dt;
+                    p_des = r.stance_foot;
+                    v_des = Vec2(-cfg.vmc.v_ref, 0.0);
+                } else {
+                    p_des = r.stance_foot;
+                    v_des = Vec2::Zero();
+                }
+            }
+
+            // 只过渡前馈力，避免触地/抬脚时 mg/4 ↔ mg/2 硬跳。
+            const double k = std::min(dt / kFfRamp, 1.0);
+            r.ff_z += k * (ff_z_target - r.ff_z);
+
+            const Vec2& kp = is_stance ? cfg.vmc.kp_dog : cfg.vmc.kp_swing;
+            const Vec2& kd = is_stance ? cfg.vmc.kd_dog : cfg.vmc.kd_swing;
+            r.controller.footImpedance(
+                r.state, p_des, v_des, Vec2(0.0, r.ff_z), kp, kd, r.joint);
+
+            r.leg.toMotor(r.joint, r.cmd);
+
+            for (int j = 0; j < kDofPerLeg; ++j) {
+                r.cmd[j].kp = 0.0f;
+                r.cmd[j].kd = static_cast<float>(cfg.vmc.kd_sdk);
+            }
+
+            cmd[i * kDofPerLeg] = r.cmd[0];
+            cmd[i * kDofPerLeg + 1] = r.cmd[1];
         }
     };
 
     return runLoop(o, cfg, "dog", false, cfg.safety.tau_dog_max_rotor,
-                   false, nullptr, step);
+                   true, init, step);
 }
 
 }  // namespace

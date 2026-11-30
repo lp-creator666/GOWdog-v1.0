@@ -16,6 +16,14 @@ public:
     void applyFirmwareGains(
         std::array<MotorCommand, kDofPerLeg>& out) const;
 
+    void footImpedance( const LegState& state,
+                        const Vec2& p_des,
+                        const Vec2& v_des,
+                        const Vec2& F_ff,
+                        const Vec2& kp,
+                        const Vec2& kd,
+                        JointCommand& out) const;
+
 private:
     std::array<MotorConfig, kDofPerLeg> motors_;
 };

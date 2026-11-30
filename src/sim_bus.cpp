@@ -38,11 +38,13 @@ double clampToRange(double value, double lo, double hi) {
 // 内部把转子侧 PD 换成关节力矩写进 MuJoCo ctrl，再把关节状态换回转子侧。
 class SimBus final : public MotorBus {
 public:
-    SimBus(std::string model_path, double loop_hz, bool view, bool suspended)
+    SimBus(std::string model_path, double loop_hz, bool view, bool suspended,
+           double base_z)
         : model_path_(std::move(model_path)),
           loop_hz_(loop_hz),
           view_(view),
-          suspended_(suspended) {}
+          suspended_(suspended),
+          base_z_(base_z) {}
 
     ~SimBus() override { close(); }
 
@@ -142,7 +144,11 @@ public:
             mj_resetData(model_, data_);
         }
         data_->eq_active[weld] = suspended_ ? 1 : 0;
+        if (!suspended_) {
+            data_->qpos[2] = base_z_;
+        }
         mj_forward(model_, data_);
+        std::printf("[sim] base_z=%.4f m\n", data_->qpos[2]);
 
         // 200 Hz 控制 / 1 ms 仿真 = 5 个子步；子步内重算 PD。
         substeps_ = 1;
@@ -261,6 +267,29 @@ public:
     }
 
     BusStats stats() const override { return stats_; }
+
+    bool baseState(BaseState& out) const override {
+        if (data_ == nullptr) return false;
+
+        // MuJoCo 四元数顺序 [w, x, y, z]。
+        const double qw = data_->qpos[3];
+        const double qx = data_->qpos[4];
+        const double qy = data_->qpos[5];
+        const double qz = data_->qpos[6];
+
+        const double yaw = std::atan2(
+            2.0 * (qw * qz + qx * qy),
+            1.0 - 2.0 * (qy * qy + qz * qz));
+
+        const double vx_world = data_->qvel[0];
+        const double vy_world = data_->qvel[1];
+
+        out.yaw = yaw;
+        out.vel_body.x() =  std::cos(yaw) * vx_world + std::sin(yaw) * vy_world;
+        out.vel_body.y() = -std::sin(yaw) * vx_world + std::cos(yaw) * vy_world;
+        out.valid = true;
+        return true;
+    }
 
 private:
 #if defined(QUADRUPED_WITH_GLFW)
@@ -393,6 +422,7 @@ private:
     double loop_hz_ = 0.0;
     bool view_ = false;
     bool suspended_ = true;
+    double base_z_ = 0.0;
     mjModel* model_ = nullptr;
     mjData* data_ = nullptr;
     int n_ = 0;
@@ -423,14 +453,15 @@ private:
 
 std::unique_ptr<MotorBus> makeSimBus(const std::string& model_path,
                                      double loop_hz, bool view,
-                                     bool suspended) {
+                                     bool suspended, double base_z) {
 #if defined(QUADRUPED_WITH_SIM)
-    return std::make_unique<SimBus>(model_path, loop_hz, view, suspended);
+    return std::make_unique<SimBus>(model_path, loop_hz, view, suspended, base_z);
 #else
     (void)model_path;
     (void)loop_hz;
     (void)view;
     (void)suspended;
+    (void)base_z;
     return nullptr;
 #endif
 }

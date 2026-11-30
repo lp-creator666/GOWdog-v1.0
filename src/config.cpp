@@ -1,5 +1,7 @@
 #include "config.hpp"
 
+#include <cmath>
+
 namespace quadruped {
 namespace {
 
@@ -102,10 +104,26 @@ RobotConfig makeConfig() {
     }};
     c.num_motors = 8;
 
-    c.gait.swing_height = 0.045;
-    c.gait.swing_duration = 2.8;//单次摆腿耗时
-    c.gait.stride = 0.06;//步幅
-    c.gait.phase_offset = {0.0, 0.5, 0.5, 0.0};//四腿步态相位差
+// ===== 日常调试 =====
+    constexpr double t_swing = 0.20;      // 单腿摆动时间，s
+    constexpr double t_overlap = 0.10;    // 四脚同时着地的重叠时间，s
+    constexpr double step_length = 0.07;  // 单次抬腿前迈距离，m（原第110行）
+    constexpr double swing_height = 0.035;
+
+    const double period = 2.0 * (t_swing + t_overlap);
+    const double duty = (t_swing + 2.0 * t_overlap) / period;
+    const double t_stance = period * duty;
+    const double v_ref = step_length / t_stance;  // 新增：自动换算目标速度
+    const double omega = std::sqrt(9.81 / c.stand_height);
+    const double raibert_kp =
+        0.5 / (omega * std::sinh(omega * t_stance));
+
+    c.gait.period = period;
+    c.gait.duty = duty;
+    c.gait.swing_height = swing_height;
+    c.gait.swing_duration = 0.30; // air 模式使用
+    c.gait.stride = 0.05;         // air 模式使用
+    c.gait.phase_offset = {0.0, 0.5, 0.5, 0.0};
 
     c.safety.kp_sdk_max = 0.60;
     c.safety.kd_sdk_max = 0.02;
@@ -113,6 +131,18 @@ RobotConfig makeConfig() {
     c.safety.temp_max = 60.0;
     c.safety.tau_air_max_rotor = 0.12;//悬空模式转子最大力矩
     c.safety.tau_dog_max_rotor = 0.40;//落地模式转子最大力矩
+
+    c.vmc.kp_air = {80.0, 80.0};
+    c.vmc.kd_air = {4.0, 4.0};
+
+    c.vmc.kp_dog = {100.0, 380.0};
+    c.vmc.kd_dog = {10.0, 22.0};
+    c.vmc.kp_swing = {300.0, 450.0};
+    c.vmc.kd_swing = {10.0, 15.0};
+    c.vmc.kd_sdk = 0.0;   // 仿真
+    c.vmc.raibert_kp = raibert_kp;
+    c.vmc.v_ref = v_ref;
+    c.vmc.ik_margin = 0.05;
 
     return c;
 }

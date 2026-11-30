@@ -11,3 +11,12 @@ MUJOCO_LOG.TXT
 *.swp
 *~
 .DS_Store
+
+# Secrets / local env — never commit these
+.env
+.env.*
+*.key
+*.pem
+*secret*
+*credential*
+.secrets/
