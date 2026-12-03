@@ -25,7 +25,7 @@ struct BusStats {
 struct BusLimits {
     float kp_max = 0.60f;
     float kd_max = 0.02f;
-    float tau_rotor_max = 0.40f;
+    float tau_rotor_max = 1.50f;
     double temp_max = 60.0;
 };
 

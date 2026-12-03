@@ -23,7 +23,6 @@ namespace {
 constexpr const char* kSimModel = "models/robot/robot_sim.xml";
 constexpr double kGravity = 9.81;
 constexpr double kStandTime = 0.5;
-constexpr double kFfRamp = 0.02;
 
 enum class Mode { Calib, Dog };
 
@@ -98,7 +97,6 @@ struct LegRig {
     Vec2 stance_foot = Vec2::Zero();
     Vec2 swing_target = Vec2::Zero();
     bool swing_prev = false;
-    double ff_z = 0.0;
 
     LegRig(const LegConfig& lc, const MotorConfig& rear, const MotorConfig& front)
         : leg(lc, rear, front), controller({rear, front}) {}
@@ -136,7 +134,7 @@ Vec2 raibertTarget(const LegRig& r, const LegConfig& lc,
 //电机反馈转成腿部状态并做关节限位检查q
 void updateLegs(std::vector<LegRig>& rigs,
                 const std::array<MotorFeedback, kMaxMotors>& fb,
-                bool init, const RobotConfig& cfg) {
+                bool init) {
     for (int i = 0; i < kMaxLegs; ++i) {
         LegRig& r = rigs[i];
         const std::array<MotorFeedback, kDofPerLeg> leg_fb{
@@ -153,7 +151,6 @@ void updateLegs(std::vector<LegRig>& rigs,
             r.stance_foot = r.state.foot;
             r.swing_target = r.state.foot;
             r.swing_prev = false;
-            r.ff_z = -cfg.mass * kGravity / kMaxLegs;
         }
     }
 }
@@ -195,7 +192,7 @@ int runDog(const Options& o, const RobotConfig& cfg) {
     BaseState base;
     if (!bus->exchange(cmd.data(), fb.data(), cfg.num_motors))
         throw std::runtime_error("dog: initial exchange failed");
-    updateLegs(rigs, fb, true, cfg);
+    updateLegs(rigs, fb, true);
 
     const BusLimits lim{static_cast<float>(cfg.safety.kp_sdk_max),
                         static_cast<float>(cfg.safety.kd_sdk_max),
@@ -208,9 +205,13 @@ int runDog(const Options& o, const RobotConfig& cfg) {
     auto next = t0;
     uint64_t cycles = 0;
     uint64_t overruns = 0;
+    double tau_max = 0.0;
 
     const double T_swing = cfg.gait.period * (1.0 - cfg.gait.duty);
-    const double dt = 1.0 / cfg.loop_hz;
+    // 重叠相占空比：duty > 0.5 时，前后两个半周期都有一段四脚着地。
+    const double overlap = cfg.gait.duty - 0.5;
+    // 从重叠相中点起步，起始四条腿的权重都是 0.25，避免站立到步态的第一拍跳变。
+    const double phase0 = 0.5 * overlap;
     std::printf("dog: overlap Trot, local VMC (no body VMC/IMU)\n");
 
     while (true) {
@@ -221,21 +222,17 @@ int runDog(const Options& o, const RobotConfig& cfg) {
         const bool trot = t >= kStandTime;
         std::array<bool, kMaxLegs> stance{};
         std::array<double, kMaxLegs> phase{};
-        int n_stance = 0;
         for (int i = 0; i < kMaxLegs; ++i) {
             if (trot) {
                 double p = std::fmod((t - kStandTime) / cfg.gait.period +
-                                     cfg.gait.phase_offset[i], 1.0);
+                                     cfg.gait.phase_offset[i] + phase0, 1.0);
                 if (p < 0.0) p += 1.0;
                 phase[i] = p;
                 stance[i] = p < cfg.gait.duty;
             } else {
                 stance[i] = true;
             }
-            if (stance[i]) ++n_stance;
         }
-        n_stance = std::max(n_stance, 1);
-        const double ff_stance = -cfg.mass * kGravity / n_stance;
 
         for (int i = 0; i < kMaxLegs; ++i) {
             LegRig& r = rigs[i];
@@ -243,7 +240,20 @@ int runDog(const Options& o, const RobotConfig& cfg) {
 
             Vec2 p_des = r.stance_foot;
             Vec2 v_des = Vec2::Zero();
-            double ff_z_target = stance[i] ? ff_stance : 0.0;
+
+            // 单腿竖直权重：站立 0.25；支撑相 0.5；摆动相 0。
+            // 支撑相首尾各用 overlap 时间线性过渡，四条腿权重之和恒为 1。
+            double weight = 0.25;
+            if (trot) {
+                if (stance[i]) {
+                    const double up = std::min(phase[i], overlap) / overlap;
+                    const double down =
+                        std::min(cfg.gait.duty - phase[i], overlap) / overlap;
+                    weight = 0.5 * std::min(up, down);
+                } else {
+                    weight = 0.0;
+                }
+            }
 
             if (is_swing) {
                 if (!r.swing_prev) {
@@ -267,20 +277,24 @@ int runDog(const Options& o, const RobotConfig& cfg) {
                     r.swing_prev = false;
                 }
                 if (trot) {
-                    r.stance_foot.x() -= cfg.vmc.v_ref * dt;
-                    p_des = r.stance_foot;
+                    // 触地点不随 v_ref 开环后移；水平力只靠 kd.x 的 -v_ref 速度误差。
                     v_des = Vec2(-cfg.vmc.v_ref, 0.0);
                 }
             }
 
-            r.ff_z += std::min(dt / kFfRamp, 1.0) * (ff_z_target - r.ff_z);
-
             JointCommand joint;
             std::array<MotorCommand, kDofPerLeg> leg_cmd;
-            const Vec2& kp = stance[i] ? cfg.vmc.kp_dog : cfg.vmc.kp_swing;
-            const Vec2& kd = stance[i] ? cfg.vmc.kd_dog : cfg.vmc.kd_swing;
+            Vec2 kp = stance[i] ? cfg.vmc.kp_dog : cfg.vmc.kp_swing;
+            Vec2 kd = stance[i] ? cfg.vmc.kd_dog : cfg.vmc.kd_swing;
+            if (stance[i]) {
+                // 站立期保留水平位置刚度；进入 trot 后只靠水平阻尼跟速。
+                if (trot) kp.x() = 0.0;
+                // 水平阻尼随竖直承重同步卸荷，避免抬脚前脚底打滑。
+                kd.x() *= 2.0 * weight;
+            }
             r.controller.footImpedance(
-                r.state, p_des, v_des, Vec2(0.0, r.ff_z), kp, kd, joint);
+                r.state, p_des, v_des,
+                Vec2(0.0, -cfg.mass * kGravity * weight), kp, kd, joint);
             r.leg.toMotor(joint, leg_cmd);
 
             const float kd_sdk = static_cast<float>(cfg.vmc.kd_sdk);
@@ -290,11 +304,15 @@ int runDog(const Options& o, const RobotConfig& cfg) {
             leg_cmd[1].kd = kd_sdk;
             cmd[i * kDofPerLeg] = leg_cmd[0];
             cmd[i * kDofPerLeg + 1] = leg_cmd[1];
+            tau_max = std::max(
+                tau_max,
+                std::max(std::abs(static_cast<double>(leg_cmd[0].tau)),
+                         std::abs(static_cast<double>(leg_cmd[1].tau))));
         }
 
         if (!bus->step(cmd.data(), fb.data(), cfg.num_motors, lim))
             throw std::runtime_error("dog: bus or feedback fault");
-        updateLegs(rigs, fb, false, cfg);
+        updateLegs(rigs, fb, false);
         bus->baseState(base);
 
         ++cycles;
@@ -305,10 +323,13 @@ int runDog(const Options& o, const RobotConfig& cfg) {
         if ((cycles % 50) == 0) {
             const auto& s = rigs[0].state;
             std::printf("dog: cycles=%llu t=%.2f q=(%.3f,%.3f) "
-                        "foot=(%.3f,%.3f) base_v=%.3f valid=%d\n",
+                        "foot=(%.3f,%.3f) base_v=%.3f valid=%d "
+                        "tau_max=%.3f/%.3f\n",
                         static_cast<unsigned long long>(cycles), t,
                         s.joint.q.x(), s.joint.q.y(), s.foot.x(), s.foot.y(),
-                        base.vel_body.x(), base.valid ? 1 : 0);
+                        base.vel_body.x(), base.valid ? 1 : 0,
+                        tau_max, cfg.safety.tau_dog_max_rotor);
+            tau_max = 0.0;
         }
     }
 

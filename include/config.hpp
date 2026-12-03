@@ -66,13 +66,13 @@ struct SafetyConfig {
     double kp_sdk_max = 0.60;
     double kd_sdk_max = 0.02;
     double temp_max = 60.0;
-    double tau_dog_max_rotor = 0.40;
+    double tau_dog_max_rotor = 1.50;
 };
 
 struct VmcConfig
 {
     Vec2 kp_dog{100.0, 350.0};      // 支撑腿：水平软、竖直硬
-    Vec2 kd_dog{8.0, 12.0};
+    Vec2 kd_dog{25.0, 22.0};
     Vec2 kp_swing{250.0, 400.0};    // 摆动腿：更硬的跟踪
     Vec2 kd_swing{8.0, 14.0};
     double kd_sdk = 0.0;        //仿真给0,实机有约0.01

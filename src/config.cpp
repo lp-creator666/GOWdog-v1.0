@@ -127,10 +127,10 @@ RobotConfig makeConfig() {
     c.safety.kd_sdk_max = 0.02;
     //允许下发给电机固件的最大刚度和阻尼天花板
     c.safety.temp_max = 60.0;
-    c.safety.tau_dog_max_rotor = 0.40;//落地模式转子最大力矩
+    c.safety.tau_dog_max_rotor = 1.50;//落地模式转子最大力矩，仿真验证放宽到 2.0 后确认不饱和
 
     c.vmc.kp_dog = {100.0, 380.0};
-    c.vmc.kd_dog = {10.0, 22.0};
+    c.vmc.kd_dog = {25.0, 22.0};
     c.vmc.kp_swing = {300.0, 450.0};
     c.vmc.kd_swing = {10.0, 15.0};
     c.vmc.kd_sdk = 0.0;   // 仿真
