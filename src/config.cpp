@@ -105,10 +105,10 @@ RobotConfig makeConfig() {
     c.num_motors = 8;
 
 // ===== 日常调试 =====
-    constexpr double t_swing = 0.20;      // 单腿摆动时间，s
-    constexpr double t_overlap = 0.10;    // 四脚同时着地的重叠时间，s
-    constexpr double step_length = 0.07;  // 单次抬腿前迈距离，m（原第110行）
-    constexpr double swing_height = 0.035;
+    constexpr double t_swing = 0.0889;      // 单腿摆动时间，s
+    constexpr double t_overlap = 0.1690;    // 四脚同时着地的重叠时间，s
+    constexpr double step_length = 0.18;    // 相位锁定步长 L，m
+    constexpr double swing_height = 0.0183;
 
     const double period = 2.0 * (t_swing + t_overlap);
     const double duty = (t_swing + 2.0 * t_overlap) / period;
@@ -129,7 +129,7 @@ RobotConfig makeConfig() {
     c.safety.temp_max = 60.0;
     c.safety.tau_dog_max_rotor = 1.50;//落地模式转子最大力矩，仿真验证放宽到 2.0 后确认不饱和
 
-    c.vmc.kp_dog = {100.0, 380.0};
+    c.vmc.kp_dog = {86.0, 380.0};
     c.vmc.kd_dog = {25.0, 22.0};
     c.vmc.kp_swing = {300.0, 450.0};
     c.vmc.kd_swing = {10.0, 15.0};

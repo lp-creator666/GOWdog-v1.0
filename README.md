@@ -33,12 +33,12 @@ quadruped_controller/
 # 只实机：8 台电机摆到 CAD q=0，采 200 帧 zero，打印 C++ 赋值片段后退出
 ./build/bin/quadruped calib
 
-# 落地；重叠 Trot（duty 0.6667）+ Raibert 落足 + 局部 VMC，无 body VMC/IMU
+# 落地；重叠 Trot + 相位锁定开环落足 + 局部 VMC，无 body VMC/IMU
 ./build-sim/bin/quadruped dog --sim [--view] [--seconds 6]
 ./build/bin/quadruped dog --real
 ```
 
-- `dog`：`robot_sim.xml` 的 base 为自由关节，从站立高度 `0.2453 m` 开始；重叠 Trot：`t_swing=0.20 s`、`t_overlap=0.10 s`，自动得到 `period=0.60 s`、`duty=0.6667`、`T_stance=0.40 s`、`T_swing=0.20 s`；`raibert_kp` 按 `T_stance` 自动算。先四腿站 0.5 s；从重叠相中点切入，每条腿竖直权重 `w(p)=0.5*min(min(p,overlap),min(duty-p,overlap))/overlap`（站立 0.25、支撑 0.5、摆动 0），四腿权重和恒为 1，不再按 `n_stance` 平分、不再加 20 ms 低通；摆动腿用 Raibert 落点 + `SwingTrajectory`（`T_swing`）；站立 0.5 s 保留水平位置刚度，进入 Trot 后支撑腿 `kp_dog.x=0`，触地锁实际 x、不做开环后移，水平力只由 `kd_dog.x` 对 `v_des.x=-v_ref` 的速度误差产生，且按 `2w` 随竖直承重卸荷，z 用名义高度；支撑/摆动刚度分离。不调用 IK，固件 `kp=0`。没有 body VMC/IMU/姿态闭环，左右/前后漂移和 q 限位是预期风险。
+- `dog`：`robot_sim.xml` 的 base 为自由关节，从站立高度 `0.2453 m` 开始；重叠 Trot：`t_swing=0.0889 s`、`t_overlap=0.1690 s`，自动得到 `period=0.5158 s`、`duty≈0.828`、`T_stance≈0.427 s`、`T_swing=0.0889 s`；`step_length=0.18 m`、`swing_height=0.0183 m`。先四腿站 0.5 s；从重叠相中点切入，按相位梯形权重给四腿分配竖直力（站立 0.25、支撑 0.5、摆动 0），权重和恒为 1，不再按 `n_stance` 平分、不再加 20 ms 低通。摆动腿用固定开环落点（`nominal+0.5L`）+ `SwingTrajectory`；支撑腿按 `p_des.x=nominal+0.5L-L*s` 扫动，`v_des.x=-v_ref`，水平刚度/阻尼都乘 `2w` 随承重卸荷；`kp_dog={86,380}`、`kd_dog={25,22}`。`raibert_kp`/`v_ref` 自动字段保留，但当前落点不读 base 速度。不调用 IK，固件 `kp=0`。没有 body VMC/IMU/姿态闭环，左右/前后漂移和 q 限位是预期风险。当前 60 s 仿真：12000 周期、0 overrun、0 error，x≈19.29 m，速度约 0.322 m/s。
 - `calib` 只允许实机；`dog` 必须二选一 `--real`/`--sim`；`--view` 只对 `--sim` 有效，需要桌面 OpenGL。
 - 实机 `dog` 要求 `src/config.cpp` 的 `makeConfig()` 里 `c.calibrated = true`；`calib` 不要求。`--sim` 在内存里把它置 true。
 
@@ -82,14 +82,14 @@ cmake --build build-sim -j2
 - `planner.*`：单次摆动轨迹（dog 摆动腿使用）；
 - `controller.*`：`LegController` 关节位置 + 固件 PD + `footImpedance()`；
 - `bus.hpp`：`MotorBus::step` 做有限值、`kp/kd/tau` 限幅、反馈有效/温度检查；
-- `main.cpp`：2 模式、8 台总线、`dog` 重叠 Trot + Raibert 落足 + 局部 VMC；
+- `main.cpp`：2 模式、8 台总线、`dog` 重叠 Trot + 相位锁定开环落足 + 局部 VMC；
 - 没有 SafetyGuard、Logger、FSM、BodyController、StateEstimator、GaitScheduler；这些到整狗阶段再按需加。
 
 ## 下一步
 
-2. `dog` 重叠 Trot 已接入 Raibert 落足：`FL+RR`/`FR+RL` 交替，摆动腿按 `x_nominal+tanh前馈+kp(v-v_ref)` 落点；支撑腿触地锁实际 x，不做开环后移，水平只靠 `kd.x` 对 `v_des.x=-v_ref` 的阻尼；先四腿站 0.5 s；
+2. `dog` 重叠 Trot 已改为相位锁定开环落足：`FL+RR`/`FR+RL` 交替，摆动腿固定落点 `nominal+0.5L`，支撑腿按 `+0.5L→-0.5L` 扫动；不读 base 速度；先四腿站 0.5 s；
 3. 仍不加 body VMC；当前 `dog --sim --seconds 1` 可跑，3 s 在当前增益下会因无姿态闭环失稳，不能当作稳定行走；
-4. 下一步是降维 SRBD-MPC，不用 body VMC 兜底；Raibert 资料已用于 1C，不再另起一步；
+4. 下一步是降维 SRBD-MPC，不用 body VMC 兜底；Raibert 落足暂退化为开环，后续需要再接入；
 5. 实机 `calib` 采 8 台 zero 后再 `dog --real`。
 
 ## 安全
