@@ -5,7 +5,7 @@
     零点 = 真机 CAD 装配姿态（true-mjcf 的 q=0，2026-11-14 重建）：
       - 四足垫底面 z=-0.223473 贴地，大腿 3.105°/166.749°(前链)，小腿 -126.000°/-64.145°
       - 关节 q=0 即该站姿；joint range ±1.57 为 CAD 估计，真机限位未实测
-      - 质量/惯量取自 true-mjcf：base 6.8kg / thigh 0.092 / calf_rear 0.092 / calf_front 0.051，整机 8.108kg
+      - 质量/惯量取自 true-mjcf：base 8.292kg / thigh 0.092 / calf_rear 0.092 / calf_front 0.051，整机 9.6kg
       - 四个足端 site 位于真机足垫中心（knee→pad 约 0.2784/0.2786）
       - 注意：本模型 mesh 的足垫底面比真机低约 10mm（jianmo 导出与真机 CAD 的差异），仿真接触别直接拿 mesh 底当脚底
       - 执行器只保留 FL 两个大腿；keyframe "stand" 全零 = 贴地站姿
@@ -35,7 +35,7 @@
   </asset>
   <worldbody>
     <body name="base_link" pos="0 0 0">
-      <inertial pos="0 0 0" mass="6.8" quat="1 0 0 0" diaginertia="0.16305035 0.26628574 0.41724454"/>
+      <inertial pos="0 0 0" mass="8.292" quat="1 0 0 0" diaginertia="0.19882552 0.32471196 0.50879290"/>
       <geom name="base_link_mesh_1" type="mesh" mesh="part_001_solid_001" pos="0 0.11507698 -0.16332698" euler="0 0 0" group="1"/>
       <body name="RR_thigh_rear" pos="-0.23525 -0.12755 0" quat="0.68229894 0.682298922 0.185656048 -0.185656053">
         <joint name="RR_thigh_rear_joint" type="hinge" pos="0 0 0" axis="0 0 1" range="-1.57 1.57" limited="true" actuatorfrcrange="-10 10" actuatorfrclimited="true"/>

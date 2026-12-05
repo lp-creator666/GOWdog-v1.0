@@ -25,13 +25,22 @@ struct BusStats {
 struct BusLimits {
     float kp_max = 0.60f;
     float kd_max = 0.02f;
-    float tau_rotor_max = 1.50f;
+    float tau_rotor_max = 2.00f;
     double temp_max = 60.0;
 };
 
 struct BaseState
 {
-    Vec2 vel_body{0.0,0.0}; //机身航向系速度
+    Vec3 rpy{0.0,0.0,0.0};        // 估计姿态
+    Vec3 omega_body{0.0,0.0,0.0}; // 估计角速度
+    Vec3 acc_body{0.0,0.0,0.0};   // 估计比力/加速度
+    Vec2 vel_body{0.0,0.0};       // 水平面 (vx,vy)，不是 (vx,vz)
+    double pos_z = 0.0;           // 机身离地高度
+    uint64_t stamp_us = 0;
+    bool att_valid = false;       // IMU 姿态是否健康
+    bool vel_valid = false;       // 速度估计是否健康
+
+    // 旧接口，P2 迁移完成后删除。
     double yaw = 0.0;
     bool valid = false;
 };
@@ -48,6 +57,9 @@ public:
 
 
     virtual bool baseState(BaseState&) const { return false; }
+
+    // 原始/融合 IMU 采样；没有 IMU 的总线返回 false。
+    virtual bool imuSample(ImuSample&) const { return false; }
 
     // 限幅 + 交换 + 反馈检查。失败返回 false；调用方停循环/断使能。
     bool step(MotorCommand* cmd, MotorFeedback* fb, int n,

@@ -62,7 +62,7 @@ MotorConfig makeMotor(int slot, int port, LegId leg, int branch, int sign) {
 RobotConfig makeConfig() {
     RobotConfig c;
     c.name = "gow_dog";
-    c.mass = 8.108;
+    c.mass = 9.6;
     c.stand_height = 0.2253;//髋关节离地高度
     c.loop_hz = 200.0;
     c.calibrated = false;
@@ -127,12 +127,12 @@ RobotConfig makeConfig() {
     c.safety.kd_sdk_max = 0.02;
     //允许下发给电机固件的最大刚度和阻尼天花板
     c.safety.temp_max = 60.0;
-    c.safety.tau_dog_max_rotor = 1.50;//落地模式转子最大力矩，仿真验证放宽到 2.0 后确认不饱和
+    c.safety.tau_dog_max_rotor = 2.00;//9.6 kg 整机，按原 8.108 kg 的 1.5 等比例上浮并留冲击余量
 
-    c.vmc.kp_dog = {100.0, 380.0};
-    c.vmc.kd_dog = {25.0, 22.0};
-    c.vmc.kp_swing = {300.0, 450.0};
-    c.vmc.kd_swing = {10.0, 15.0};
+    c.vmc.kp_dog = {118.0, 448.4};
+    c.vmc.kd_dog = {29.5, 26.0};
+    c.vmc.kp_swing = {354.0, 531.0};
+    c.vmc.kd_swing = {11.8, 17.7};
     c.vmc.kd_sdk = 0.0;   // 仿真
     c.vmc.raibert_kp = raibert_kp;
     c.vmc.v_ref = v_ref;

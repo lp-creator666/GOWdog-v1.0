@@ -22,7 +22,7 @@ namespace {
 
 constexpr const char* kSimModel = "models/robot/robot_sim.xml";
 constexpr double kGravity = 9.81;
-constexpr double kStandTime = 0.5;
+constexpr double kStandTime = 1.0;
 
 enum class Mode { Calib, Dog };
 
@@ -190,6 +190,7 @@ int runDog(const Options& o, const RobotConfig& cfg) {
     std::array<MotorCommand, kMaxMotors> cmd{};
     std::array<MotorFeedback, kMaxMotors> fb{};
     BaseState base;
+    ImuSample imu;
     if (!bus->exchange(cmd.data(), fb.data(), cfg.num_motors))
         throw std::runtime_error("dog: initial exchange failed");
     updateLegs(rigs, fb, true);
@@ -313,21 +314,23 @@ int runDog(const Options& o, const RobotConfig& cfg) {
         if (!bus->step(cmd.data(), fb.data(), cfg.num_motors, lim))
             throw std::runtime_error("dog: bus or feedback fault");
         updateLegs(rigs, fb, false);
-        bus->baseState(base);
+        if (!bus->imuSample(imu)) imu = ImuSample{};
+        if (!bus->baseState(base)) base = BaseState{};
 
         ++cycles;
         next += period;
         if (std::chrono::steady_clock::now() > next) ++overruns;
         std::this_thread::sleep_until(next);
 
-        if ((cycles % 50) == 0) {
+        if ((cycles % 200) == 0) {
             const auto& s = rigs[0].state;
-            std::printf("dog: cycles=%llu t=%.2f q=(%.3f,%.3f) "
-                        "foot=(%.3f,%.3f) base_v=%.3f valid=%d "
-                        "tau_max=%.3f/%.3f\n",
-                        static_cast<unsigned long long>(cycles), t,
-                        s.joint.q.x(), s.joint.q.y(), s.foot.x(), s.foot.y(),
-                        base.vel_body.x(), base.valid ? 1 : 0,
+            std::printf("dog: t=%.2f q=(%.3f,%.3f) foot=(%.3f,%.3f) "
+                        "v=%.3f rpy_rad=(%.2f,%.2f,%.2f) imu_ok=%d "
+                        "tau=%.3f/%.3f\n",
+                        t, s.joint.q.x(), s.joint.q.y(),
+                        s.foot.x(), s.foot.y(), base.vel_body.x(),
+                        imu.rpy.x(), imu.rpy.y(), imu.rpy.z(),
+                        imu.valid ? 1 : 0,
                         tau_max, cfg.safety.tau_dog_max_rotor);
             tau_max = 0.0;
         }

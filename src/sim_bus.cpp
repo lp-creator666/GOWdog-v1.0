@@ -32,6 +32,18 @@ double clampToRange(double value, double lo, double hi) {
     return std::max(lo, std::min(value, hi));
 }
 
+Vec3 quatToRpy(double w, double x, double y, double z) {
+    const double roll = std::atan2(
+        2.0 * (w * x + y * z),
+        1.0 - 2.0 * (x * x + y * y));
+    const double pitch = std::asin(std::clamp(
+        2.0 * (w * y - z * x), -1.0, 1.0));
+    const double yaw = std::atan2(
+        2.0 * (w * z + x * y),
+        1.0 - 2.0 * (y * y + z * z));
+    return Vec3(roll, pitch, yaw);
+}
+
 } // namespace
 
 // 仿真电机总线：接口仍然是转子侧 MotorCommand/MotorFeedback。
@@ -72,6 +84,24 @@ public:
         data_ = mj_makeData(model_);
         if (data_ == nullptr) {
             std::fprintf(stderr, "[sim] mj_makeData failed\n");
+            close();
+            return false;
+        }
+
+        auto bindSensor = [&](const char* name, int dim, int& adr) {
+            const int id = mj_name2id(model_, mjOBJ_SENSOR, name);
+            if (id < 0 || model_->sensor_dim[id] != dim) {
+                std::fprintf(stderr,
+                             "[sim] sensor '%s' missing or wrong dimension\n",
+                             name);
+                return false;
+            }
+            adr = model_->sensor_adr[id];
+            return true;
+        };
+        if (!bindSensor("imu_quat", 4, quat_adr_) ||
+            !bindSensor("imu_gyro", 3, gyro_adr_) ||
+            !bindSensor("imu_acc", 3, acc_adr_)) {
             close();
             return false;
         }
@@ -123,9 +153,6 @@ public:
             act_[i] = act;
             qpos_adr_[i] = model_->jnt_qposadr[joint];
             dof_adr_[i] = model_->jnt_dofadr[joint];
-            std::printf("[sim] slot=%d leg=%s branch=%d actuator=%s joint=%s\n",
-                        m.slot, kLegNames[leg], m.branch, actuator_name,
-                        mj_id2name(model_, mjOBJ_JOINT, joint));
         }
 
         n_ = n;
@@ -165,6 +192,9 @@ public:
         }
         n_ = 0;
         substeps_ = 1;
+        quat_adr_ = -1;
+        gyro_adr_ = -1;
+        acc_adr_ = -1;
         act_.fill(-1);
         qpos_adr_.fill(-1);
         dof_adr_.fill(-1);
@@ -257,24 +287,53 @@ public:
     BusStats stats() const override { return stats_; }
 
     bool baseState(BaseState& out) const override {
-        if (data_ == nullptr) return false;
+        out = BaseState{};
+        if (data_ == nullptr || model_ == nullptr) return false;
 
-        // MuJoCo 四元数顺序 [w, x, y, z]。
-        const double qw = data_->qpos[3];
-        const double qx = data_->qpos[4];
-        const double qy = data_->qpos[5];
-        const double qz = data_->qpos[6];
+        ImuSample imu;
+        if (!imuSample(imu)) return false;
 
-        const double yaw = std::atan2(
-            2.0 * (qw * qz + qx * qy),
-            1.0 - 2.0 * (qy * qy + qz * qz));
+        out.rpy = imu.rpy;
+        out.omega_body = imu.omega_body;
+        out.acc_body = imu.acc_body;
+        out.stamp_us = imu.stamp_us;
+        out.att_valid = imu.valid;
 
-        const double vx_world = data_->qvel[0];
-        const double vy_world = data_->qvel[1];
+        // 姿态/角速度/加速度由 imuSample() 直接提供；这里的速度仍是仿真真值。
+        const double c = std::cos(out.rpy.z());
+        const double s = std::sin(out.rpy.z());
+        out.vel_body = Vec2(c * data_->qvel[0] + s * data_->qvel[1],
+                            -s * data_->qvel[0] + c * data_->qvel[1]);
+        out.pos_z = data_->qpos[2];
+        out.vel_valid = true;
 
-        out.yaw = yaw;
-        out.vel_body.x() =  std::cos(yaw) * vx_world + std::sin(yaw) * vy_world;
-        out.vel_body.y() = -std::sin(yaw) * vx_world + std::cos(yaw) * vy_world;
+        // 旧接口暂时保留，现有步态仍按原方式使用。
+        out.yaw = out.rpy.z();
+        out.valid = true;
+        return true;
+    }
+
+    bool imuSample(ImuSample& out) const override {
+        out = ImuSample{};
+        if (data_ == nullptr || model_ == nullptr) return false;
+        if (quat_adr_ < 0 || gyro_adr_ < 0 || acc_adr_ < 0) return false;
+
+        const double* sd = data_->sensordata;
+        const double qw = sd[quat_adr_ + 0];
+        const double qx = sd[quat_adr_ + 1];
+        const double qy = sd[quat_adr_ + 2];
+        const double qz = sd[quat_adr_ + 3];
+
+        out.quat = Quat(qw, qx, qy, qz).normalized();
+        out.rpy = quatToRpy(qw, qx, qy, qz);
+        out.omega_body = Vec3(sd[gyro_adr_ + 0],
+                              sd[gyro_adr_ + 1],
+                              sd[gyro_adr_ + 2]);
+        out.acc_body = Vec3(sd[acc_adr_ + 0],
+                            sd[acc_adr_ + 1],
+                            sd[acc_adr_ + 2]);
+        out.stamp_us = static_cast<uint64_t>(data_->time * 1e6);
+        out.status = 0;
         out.valid = true;
         return true;
     }
@@ -414,6 +473,9 @@ private:
     mjData* data_ = nullptr;
     int n_ = 0;
     int substeps_ = 1;
+    int quat_adr_ = -1;
+    int gyro_adr_ = -1;
+    int acc_adr_ = -1;
 
     std::array<MotorConfig, kMaxMotors> cfg_{};
     std::array<int, kMaxMotors> act_{};

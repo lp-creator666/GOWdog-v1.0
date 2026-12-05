@@ -51,7 +51,8 @@
           contype="1" conaffinity="1"/>
     <body name="base_link" pos="0 0 0.2453">
       <freejoint name="root"/>
-      <inertial pos="0 0 0" mass="6.8" quat="1 0 0 0" diaginertia="0.16305035 0.26628574 0.41724454"/>
+      <inertial pos="0 0 0" mass="8.292" quat="1 0 0 0" diaginertia="0.19882552 0.32471196 0.50879290"/>
+      <site name="imu_site" type="sphere" pos="0 0 0" size="0.005" rgba="0 1 0 1" group="0"/>
       <geom name="base_link_mesh_1" type="mesh" contype="0" conaffinity="0" mesh="part_001_solid_001" pos="0 0.11507698 -0.16332698" euler="0 0 0" group="1"/>
       <body name="RR_thigh_rear" pos="-0.23525 -0.12755 0" quat="0.68229894 0.682298922 0.185656048 -0.185656053">
         <joint name="RR_thigh_rear_joint" type="hinge" pos="0 0 0" axis="0 0 1" range="-1.57 1.57" limited="true" actuatorfrcrange="-10 10" actuatorfrclimited="true"/>
@@ -173,6 +174,11 @@
     <connect name="closure_004" solref="0.004 1" solimp="0.99 0.999 0.0001 0.5 2" site1="closure_004_a_site" site2="closure_004_b_site"/>
     <connect name="closure_005" solref="0.004 1" solimp="0.99 0.999 0.0001 0.5 2" site1="closure_005_a_site" site2="closure_005_b_site"/>
   </equality>
+  <sensor>
+    <framequat name="imu_quat" objtype="site" objname="imu_site"/>
+    <gyro name="imu_gyro" site="imu_site"/>
+    <accelerometer name="imu_acc" site="imu_site"/>
+  </sensor>
   <actuator>
     <motor name="FL_M1_tau" joint="FL_thigh_rear_joint" gear="1"
            ctrllimited="true" ctrlrange="-2.5 2.5"
