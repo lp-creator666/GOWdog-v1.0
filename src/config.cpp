@@ -105,15 +105,15 @@ RobotConfig makeConfig() {
     c.num_motors = 8;
 
 // ===== 日常调试 =====
-    constexpr double t_swing = 0.20;      // 单腿摆动时间，s
-    constexpr double t_overlap = 0.10;    // 四脚同时着地的重叠时间，s
-    constexpr double step_length = 0.07;  // 单次抬腿前迈距离，m（原第110行）
-    constexpr double swing_height = 0.035;
+    constexpr double t_swing = 0.09;     // 单腿摆动时间，s
+    constexpr double t_overlap = 0.17;   // 每段四脚重叠时间，s
+    constexpr double swing_height = 0.025;
+    constexpr double v_ref = 0.12;       // 平地前向速度参考，m/s
 
-    const double period = 2.0 * (t_swing + t_overlap);
-    const double duty = (t_swing + 2.0 * t_overlap) / period;
-    const double t_stance = period * duty;
-    const double v_ref = step_length / t_stance;  // 新增：自动换算目标速度
+    const double t_stance = t_swing + 2.0 * t_overlap;
+    const double period = t_stance + t_swing;
+    const double duty = t_stance / period;
+
     const double omega = std::sqrt(9.81 / c.stand_height);
     const double raibert_kp =
         0.5 / (omega * std::sinh(omega * t_stance));
@@ -130,7 +130,7 @@ RobotConfig makeConfig() {
     c.safety.tau_dog_max_rotor = 2.00;//9.6 kg 整机，按原 8.108 kg 的 1.5 等比例上浮并留冲击余量
 
     c.vmc.kp_dog = {118.0, 448.4};
-    c.vmc.kd_dog = {29.5, 26.0};
+    c.vmc.kd_dog = {45.0, 30.0};
     c.vmc.kp_swing = {354.0, 531.0};
     c.vmc.kd_swing = {11.8, 17.7};
     c.vmc.kd_sdk = 0.0;   // 仿真

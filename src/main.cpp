@@ -102,17 +102,16 @@ struct LegRig {
         : leg(lc, rear, front), controller({rear, front}) {}
 };
 
-//Raibert落足点规划
+// Raibert 落足点使用支撑腿运动学估计的前向速度。
 Vec2 raibertTarget(const LegRig& r, const LegConfig& lc,
-                   const BaseState& base, const RobotConfig& cfg) {//返回算好的落脚点坐标
+                   double forward_speed, const RobotConfig& cfg) {
     const double T = cfg.gait.period * cfg.gait.duty;
     const double omega = std::sqrt(kGravity / cfg.stand_height);
-    const double v = base.valid ? base.vel_body.x() : 0.0;
-    const double ff = (v / omega) * std::tanh(0.5 * omega * T);
+    const double ff = (forward_speed / omega) * std::tanh(0.5 * omega * T);
 
     Vec2 target;
     target.x() = r.nominal_foot.x() + ff +
-                 cfg.vmc.raibert_kp * (v - cfg.vmc.v_ref);
+                 cfg.vmc.raibert_kp * (forward_speed - cfg.vmc.v_ref);
     target.y() = r.nominal_foot.y();
 
     for (int k = 0; k < 12; ++k) {
@@ -213,7 +212,7 @@ int runDog(const Options& o, const RobotConfig& cfg) {
     const double overlap = cfg.gait.duty - 0.5;
     // 从重叠相中点起步，起始四条腿的权重都是 0.25，避免站立到步态的第一拍跳变。
     const double phase0 = 0.5 * overlap;
-    std::printf("dog: overlap Trot, local VMC (no body VMC/IMU)\n");
+    std::printf("dog: overlap Trot, local VMC, stance-leg speed for foot placement\n");
 
     while (true) {
         const double t = std::chrono::duration<double>(
@@ -223,6 +222,9 @@ int runDog(const Options& o, const RobotConfig& cfg) {
         const bool trot = t >= kStandTime;
         std::array<bool, kMaxLegs> stance{};
         std::array<double, kMaxLegs> phase{};
+        std::array<double, kMaxLegs> weights{};
+        double weighted_speed = 0.0;
+        double speed_weight = 0.0;
         for (int i = 0; i < kMaxLegs; ++i) {
             if (trot) {
                 double p = std::fmod((t - kStandTime) / cfg.gait.period +
@@ -230,10 +232,23 @@ int runDog(const Options& o, const RobotConfig& cfg) {
                 if (p < 0.0) p += 1.0;
                 phase[i] = p;
                 stance[i] = p < cfg.gait.duty;
+                if (stance[i]) {
+                    // 支撑相首尾线性换载，两组对角腿的权重互补。
+                    weights[i] = 0.5 * std::min({p, cfg.gait.duty - p, overlap}) / overlap;
+                }
             } else {
                 stance[i] = true;
+                weights[i] = 0.25;
+            }
+
+            // 平地无滑移时，支撑足相对髋的前向速度与髋前向速度反号。
+            const LegState& state = rigs[i].state;
+            if (weights[i] > 0.0 && state.jac_valid && std::isfinite(state.foot_vel.x())) {
+                weighted_speed -= weights[i] * state.foot_vel.x();
+                speed_weight += weights[i];
             }
         }
+        const double forward_speed = speed_weight > 0.0 ? weighted_speed / speed_weight : 0.0;
 
         for (int i = 0; i < kMaxLegs; ++i) {
             LegRig& r = rigs[i];
@@ -242,24 +257,12 @@ int runDog(const Options& o, const RobotConfig& cfg) {
             Vec2 p_des = r.stance_foot;
             Vec2 v_des = Vec2::Zero();
 
-            // 单腿竖直权重：站立 0.25；支撑相 0.5；摆动相 0。
-            // 支撑相首尾各用 overlap 时间线性过渡，四条腿权重之和恒为 1。
-            double weight = 0.25;
-            if (trot) {
-                if (stance[i]) {
-                    const double up = std::min(phase[i], overlap) / overlap;
-                    const double down =
-                        std::min(cfg.gait.duty - phase[i], overlap) / overlap;
-                    weight = 0.5 * std::min(up, down);
-                } else {
-                    weight = 0.0;
-                }
-            }
+            const double weight = weights[i];
 
             if (is_swing) {
                 if (!r.swing_prev) {
                     const Vec2 target =
-                        raibertTarget(r, cfg.legs[i], base, cfg);
+                        raibertTarget(r, cfg.legs[i], forward_speed, cfg);
                     if (!r.swing.start(r.state.foot, target,
                                        cfg.gait.swing_height, T_swing))
                         throw std::runtime_error("dog: swing start failed");
@@ -325,10 +328,10 @@ int runDog(const Options& o, const RobotConfig& cfg) {
         if ((cycles % 200) == 0) {
             const auto& s = rigs[0].state;
             std::printf("dog: t=%.2f q=(%.3f,%.3f) foot=(%.3f,%.3f) "
-                        "v=%.3f rpy_rad=(%.2f,%.2f,%.2f) imu_ok=%d "
+                        "vx_leg=%.3f vx_sim=%.3f rpy_rad=(%.2f,%.2f,%.2f) imu_ok=%d "
                         "tau=%.3f/%.3f\n",
                         t, s.joint.q.x(), s.joint.q.y(),
-                        s.foot.x(), s.foot.y(), base.vel_body.x(),
+                        s.foot.x(), s.foot.y(), forward_speed, base.vel_body.x(),
                         imu.rpy.x(), imu.rpy.y(), imu.rpy.z(),
                         imu.valid ? 1 : 0,
                         tau_max, cfg.safety.tau_dog_max_rotor);
