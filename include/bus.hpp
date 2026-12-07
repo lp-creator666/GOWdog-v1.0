@@ -12,6 +12,8 @@
 
 namespace quadruped {
 
+class ImuSource;
+
 struct BusStats {
     uint64_t exchanges = 0;
     uint64_t timeouts = 0;
@@ -29,20 +31,18 @@ struct BusLimits {
     double temp_max = 60.0;
 };
 
-struct BaseState
-{
-    Vec3 rpy{0.0,0.0,0.0};        // 估计姿态
-    Vec3 omega_body{0.0,0.0,0.0}; // 估计角速度
-    Vec3 acc_body{0.0,0.0,0.0};   // 估计比力/加速度
-    Vec2 vel_body{0.0,0.0};       // 水平面 (vx,vy)，不是 (vx,vz)
-    double pos_z = 0.0;           // 机身离地高度
-    uint64_t stamp_us = 0;
-    bool att_valid = false;       // IMU 姿态是否健康
-    bool vel_valid = false;       // 速度估计是否健康
+// 仿真基座真值，用于诊断。
+struct BaseState {
+    Vec2 vel_body = Vec2::Zero();  // 按基座航向投影的水平速度 (vx, vy)
+    double pos_z = 0.0;
+};
 
-    // 旧接口，P2 迁移完成后删除。
-    double yaw = 0.0;
-    bool valid = false;
+// 主动关节观测，按电机配置顺序排列。角度为 rad，角速度为 rad/s。
+struct JointSample {
+    std::array<double, kMaxMotors> q{};
+    std::array<double, kMaxMotors> dq{};
+    uint64_t stamp_us = 0;
+    int count = 0;
 };
 
 
@@ -57,9 +57,11 @@ public:
 
 
     virtual bool baseState(BaseState&) const { return false; }
-
-    // 原始/融合 IMU 采样；没有 IMU 的总线返回 false。
-    virtual bool imuSample(ImuSample&) const { return false; }
+    // 使用与 IMU 相同的采样时基。没有覆盖该时刻的反馈时清空输出。
+    virtual bool jointSampleAt(uint64_t, JointSample& out) const {
+        out = JointSample{};
+        return false;
+    }
 
     // 限幅 + 交换 + 反馈检查。失败返回 false；调用方停循环/断使能。
     bool step(MotorCommand* cmd, MotorFeedback* fb, int n,
@@ -93,9 +95,13 @@ public:
 
 std::unique_ptr<MotorBus> makeUnitreeBus();
 
+struct SimBackend {
+    std::unique_ptr<MotorBus> bus;
+    const ImuSource* imu = nullptr;  // 仿真 IMU 视图，随 bus 对象存活。
+};
+
 // dog 从 base_z 的站立高度开始；base 为自由关节。
-std::unique_ptr<MotorBus> makeSimBus(const std::string& model_path,
-                                     double loop_hz, bool view,
-                                     double base_z);
+SimBackend makeSimBus(const std::string& model_path, double loop_hz, bool view,
+                      double base_z);
 
 }  // namespace quadruped

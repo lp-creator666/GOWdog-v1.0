@@ -35,12 +35,13 @@ quadruped_controller/
 # 只实机：8 台电机摆到 CAD q=0，采 200 帧 zero，打印 C++ 赋值片段后退出
 ./build/bin/quadruped calib
 
-# 落地；重叠 Trot（duty 0.6667）+ Raibert 落足 + 局部 VMC，无 body VMC；IMU 原始采样已接入（`imuSample`），不做手写姿态滤波；只记录、不参与控制
+# 重叠 Trot、Raibert 落足及局部足端阻抗
 ./build-sim/bin/quadruped dog --sim [--view] [--seconds 6]
 ./build/bin/quadruped dog --real
 ```
 
 - `dog` 先站立 1.0 s，随后执行重叠 Trot。摆动 0.09 s，每段四脚重叠 0.17 s，周期 0.52 s，支撑占空比约 82.7%。落足点使用计划支撑腿的编码器反馈估算前向速度，速度参考为 0.12 m/s。摆动和支撑均使用局部足端阻抗，固件 kp/kd 为零。IMU 与仿真基座真值仅用于诊断。
+- 仿真每拍通过 `ImuSource::latest()` 读取一次机身坐标下的 IMU，并把两帧关节反馈插值到 IMU 采样时刻。`imu_sync_ok=1` 表示本拍已得到对齐观测。传感器缺失或不兼容时，两个 IMU 状态标记均为 0，基座速度诊断和步态继续运行。
 - `calib` 只允许实机；`dog` 必须二选一 `--real`/`--sim`；`--view` 只对 `--sim` 有效，需要桌面 OpenGL。
 - 实机 `dog` 要求 `src/config.cpp` 的 `makeConfig()` 里 `c.calibrated = true`；`calib` 不要求。`--sim` 在内存里把它置 true。
 
@@ -89,7 +90,7 @@ cmake --build build-sim -j2
 
 ## 开发状态与路线
 
-新的平地步态以原模型的 ±2.5 N·m 关节侧上限验证。旧步态约 2.3 s 的左前腿越限、修复后的长跑结果及扰动范围见 [验证记录](docs/airead/TEST_REPORT.md)。后续实机准备和控制路线见 [开发路线](docs/airead/ROADMAP.md)。
+平地步态最初以 ±2.5 N·m 关节侧上限验证。运行模型现采用 ±4.0 N·m，旧限幅留作低力矩对照。回归结果和适用工况见 [验证记录](docs/airead/TEST_REPORT.md)。后续实机准备和控制路线见 [开发路线](docs/airead/ROADMAP.md)。
 
 ## 安全
 

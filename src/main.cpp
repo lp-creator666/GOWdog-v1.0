@@ -1,6 +1,7 @@
 #include "bus.hpp"
 #include "config.hpp"
 #include "controller.hpp"
+#include "imu.hpp"
 #include "kinematics.hpp"
 #include "planner.hpp"
 
@@ -15,6 +16,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace quadruped {
@@ -164,8 +166,11 @@ int runDog(const Options& o, const RobotConfig& cfg) {
     const double base_z = cfg.stand_height + kFootRadius + kFootClearance;
 
     std::unique_ptr<MotorBus> bus;
+    const ImuSource* imu_source = nullptr;
     if (o.sim) {
-        bus = makeSimBus(kSimModel, cfg.loop_hz, o.view, base_z);
+        auto sim = makeSimBus(kSimModel, cfg.loop_hz, o.view, base_z);
+        imu_source = sim.imu;
+        bus = std::move(sim.bus);
         if (!bus) throw std::runtime_error("dog: sim backend not built; use build-sim");
     } else {
         bus = makeUnitreeBus();
@@ -317,7 +322,9 @@ int runDog(const Options& o, const RobotConfig& cfg) {
         if (!bus->step(cmd.data(), fb.data(), cfg.num_motors, lim))
             throw std::runtime_error("dog: bus or feedback fault");
         updateLegs(rigs, fb, false);
-        if (!bus->imuSample(imu)) imu = ImuSample{};
+        JointSample joints_at_imu;
+        const bool imu_sync_ok = imu_source && imu_source->latest(imu) &&
+                                 bus->jointSampleAt(imu.stamp_us, joints_at_imu);
         if (!bus->baseState(base)) base = BaseState{};
 
         ++cycles;
@@ -328,12 +335,12 @@ int runDog(const Options& o, const RobotConfig& cfg) {
         if ((cycles % 200) == 0) {
             const auto& s = rigs[0].state;
             std::printf("dog: t=%.2f q=(%.3f,%.3f) foot=(%.3f,%.3f) "
-                        "vx_leg=%.3f vx_sim=%.3f rpy_rad=(%.2f,%.2f,%.2f) imu_ok=%d "
+                        "vx_leg=%.3f vx_sim=%.3f rpy_rad=(%.2f,%.2f,%.2f) imu_ok=%d imu_sync_ok=%d "
                         "tau=%.3f/%.3f\n",
                         t, s.joint.q.x(), s.joint.q.y(),
                         s.foot.x(), s.foot.y(), forward_speed, base.vel_body.x(),
                         imu.rpy.x(), imu.rpy.y(), imu.rpy.z(),
-                        imu.valid ? 1 : 0,
+                        imu.valid ? 1 : 0, imu_sync_ok ? 1 : 0,
                         tau_max, cfg.safety.tau_dog_max_rotor);
             tau_max = 0.0;
         }

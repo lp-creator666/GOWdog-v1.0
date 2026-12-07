@@ -13,6 +13,12 @@ tau_joint = sign · G · tau_rotor
 tau_rotor_command = sign · tau_joint_command / G
 ```
 
+## 仿真 IMU 与关节时间对齐
+
+设上一帧和当前帧的关节观测时刻为 `t0`、`t1`，IMU 采样时刻为 `t`。三者均使用 MuJoCo 物理时钟。若 `t0 ≤ t ≤ t1` 且 `t1 > t0`，用权重 `w = (t − t0) / (t1 − t0)` 分别插值八个主动关节的角度和角速度。插值在关节侧完成，直接使用仿真连续角度和 rad/s 角速度。
+
+当前 1 ms 物理子步和 5 ms 控制周期下，从第二次交换开始可用最近两帧。典型时间是 `t0 = 5 ms`、`t = 9 ms`、`t1 = 10 ms`，因此 `w = 0.8`。帧不足、时间不在区间或结果非有限时，返回无有效观测。当前步态继续消费交换完成后的反馈。[插值实现](../../src/sim_bus.cpp#L301) · [误差验证](TEST_REPORT.md#仿真-imu-与关节时间对齐)
+
 ## 五连杆几何
 
 - `Leg::fk` 用两大腿角 `αᵢ−axis_signᵢ·qᵢ` 和 L1=0.135 m 求两膝。两膝各作半径 L2=0.260 m 的圆，按 `fk_branch` 选交点 C。后膝向 C 的方向加上固定装配偏角 `γ−β[0]`，延伸 Lf 得足端。腿的 Eigen 二维向量 `(x(), y())` 对应髋局部物理 `(x,z)`。
@@ -40,4 +46,4 @@ tau_rotor_command = sign · tau_joint_command / G
 
 ## 足端阻抗与执行器
 
-`F=Kp⊙(p_des−foot)+Kd⊙(v_des−foot_vel)+F_ff`，`tau_joint=JᵀF`，其中 `F_ff=(0,−mgw)`。dog 的固件 kp 与 kd 当前为 0。命令先由 `step` 在转子侧钳至 ±2.00 N·m，再由仿真映到关节侧，按 XML 的 gear=1 执行器控制与力范围钳至 ±2.5 N·m，等效转子约 ±0.395 N·m。日志的峰值来自钳位前的转子请求。地面实际反力还取决于接触和动力学。[控制](../../src/controller.cpp#L23) · [软件钳位](../../include/bus.hpp#L65) · [仿真钳位](../../src/sim_bus.cpp#L229) · [执行器范围](../../models/robot/robot_sim.xml#L182)
+`F=Kp⊙(p_des−foot)+Kd⊙(v_des−foot_vel)+F_ff`，`tau_joint=JᵀF`，其中 `F_ff=(0,−mgw)`。dog 的固件 kp 与 kd 当前为 0。命令先由 `step` 在转子侧钳至 ±2.00 N·m，再由仿真映到关节侧，按 XML 的 gear=1 在执行器控制和力输出处限制为 ±4.0 N·m，等效转子约 ±0.632 N·m。模型另有 ±10 N·m 的铰链侧执行器合力矩限制。日志的峰值来自钳位前的转子请求，地面实际反力还取决于接触和动力学。[控制](../../src/controller.cpp#L23) · [软件钳位](../../include/bus.hpp#L65) · [仿真钳位](../../src/sim_bus.cpp#L244) · [执行器范围](../../models/robot/robot_sim.xml#L178)

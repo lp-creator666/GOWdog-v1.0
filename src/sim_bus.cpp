@@ -1,4 +1,5 @@
 #include "bus.hpp"
+#include "imu.hpp"
 
 #include <algorithm>
 #include <array>
@@ -8,6 +9,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <utility>
 
 
 #if defined(QUADRUPED_WITH_SIM)
@@ -25,6 +27,10 @@ namespace {
 
 constexpr const char* kLegNames[] = {"FL", "FR", "RL", "RR"};
 
+uint64_t simStampUs(double time) {
+    return static_cast<uint64_t>(std::llround(time * 1e6));
+}
+
 double clampToRange(double value, double lo, double hi) {
     if (lo > hi) {
         return 0.0;
@@ -32,7 +38,8 @@ double clampToRange(double value, double lo, double hi) {
     return std::max(lo, std::min(value, hi));
 }
 
-Vec3 quatToRpy(double w, double x, double y, double z) {
+Vec3 quatToRpy(const Quat& quat) {
+    const double w = quat.w(), x = quat.x(), y = quat.y(), z = quat.z();
     const double roll = std::atan2(
         2.0 * (w * x + y * z),
         1.0 - 2.0 * (x * x + y * y));
@@ -48,7 +55,7 @@ Vec3 quatToRpy(double w, double x, double y, double z) {
 
 // 仿真电机总线：接口仍然是转子侧 MotorCommand/MotorFeedback。
 // 内部把转子侧 PD 换成关节力矩写进 MuJoCo ctrl，再把关节状态换回转子侧。
-class SimBus final : public MotorBus {
+class SimBus final : public MotorBus, public ImuSource {
 public:
     SimBus(std::string model_path, double loop_hz, bool view,
            double base_z)
@@ -88,23 +95,15 @@ public:
             return false;
         }
 
-        auto bindSensor = [&](const char* name, int dim, int& adr) {
-            const int id = mj_name2id(model_, mjOBJ_SENSOR, name);
-            if (id < 0 || model_->sensor_dim[id] != dim) {
-                std::fprintf(stderr,
-                             "[sim] sensor '%s' missing or wrong dimension\n",
-                             name);
-                return false;
-            }
-            adr = model_->sensor_adr[id];
-            return true;
-        };
-        if (!bindSensor("imu_quat", 4, quat_adr_) ||
-            !bindSensor("imu_gyro", 3, gyro_adr_) ||
-            !bindSensor("imu_acc", 3, acc_adr_)) {
+        const int root = mj_name2id(model_, mjOBJ_JOINT, "root");
+        if (root < 0 || model_->jnt_type[root] != mjJNT_FREE) {
+            std::fprintf(stderr, "[sim] expected a free joint named 'root'\n");
             close();
             return false;
         }
+        root_qpos_adr_ = model_->jnt_qposadr[root];
+        root_dof_adr_ = model_->jnt_dofadr[root];
+        bindImu(model_->jnt_bodyid[root]);
 
         // 仿真模型的 base 为自由关节，从站立高度开始。
         for (int i = 0; i < n; ++i) {
@@ -161,9 +160,10 @@ public:
         } else {
             mj_resetData(model_, data_);
         }
-        data_->qpos[2] = base_z_;
+        data_->qpos[root_qpos_adr_ + 2] = base_z_;
         mj_forward(model_, data_);
-        std::printf("[sim] base_z=%.4f m\n", data_->qpos[2]);
+        imu_stamp_us_ = simStampUs(data_->time);
+        std::printf("[sim] base_z=%.4f m\n", data_->qpos[root_qpos_adr_ + 2]);
 
         // 200 Hz 控制 / 1 ms 仿真 = 5 个子步；子步内重算 PD。
         substeps_ = 1;
@@ -192,9 +192,14 @@ public:
         }
         n_ = 0;
         substeps_ = 1;
+        root_qpos_adr_ = -1;
+        root_dof_adr_ = -1;
         quat_adr_ = -1;
         gyro_adr_ = -1;
         acc_adr_ = -1;
+        imu_stamp_us_ = 0;
+        previous_joints_ = JointSample{};
+        latest_joints_ = JointSample{};
         act_.fill(-1);
         qpos_adr_.fill(-1);
         dof_adr_.fill(-1);
@@ -254,9 +259,14 @@ public:
                 }
                 data_->ctrl[act] = tau_joint;
             }
+            // 当前模型的 IMU 读数来自最后一个子步积分前。
+            if (s == substeps_ - 1) imu_stamp_us_ = simStampUs(data_->time);
             mj_step(model_, data_);
         }
 
+        previous_joints_ = latest_joints_;
+        latest_joints_.stamp_us = simStampUs(data_->time);
+        latest_joints_.count = n;
         for (int i = 0; i < n; ++i) {
             const MotorConfig& c = cfg_[i];
             const int act = act_[i];
@@ -266,6 +276,8 @@ public:
             const double gear = model_->actuator_gear[6 * act];
             const double tau_joint = data_->actuator_force[act] * gear;
 
+            latest_joints_.q[i] = q_joint;
+            latest_joints_.dq[i] = dq_joint;
             fb[i] = MotorFeedback{};
             fb[i].q = static_cast<float>(c.zero + c.sign * c.gear * q_joint);
             fb[i].dq = static_cast<float>(c.sign * c.gear * dq_joint);
@@ -286,59 +298,104 @@ public:
 
     BusStats stats() const override { return stats_; }
 
-    bool baseState(BaseState& out) const override {
-        out = BaseState{};
-        if (data_ == nullptr || model_ == nullptr) return false;
+    bool jointSampleAt(uint64_t stamp_us, JointSample& out) const override {
+        out = JointSample{};
+        const auto& previous = previous_joints_;
+        const auto& latest = latest_joints_;
+        if (previous.count == 0 || latest.stamp_us <= previous.stamp_us ||
+            stamp_us < previous.stamp_us || stamp_us > latest.stamp_us) {
+            return false;
+        }
 
-        ImuSample imu;
-        if (!imuSample(imu)) return false;
-
-        out.rpy = imu.rpy;
-        out.omega_body = imu.omega_body;
-        out.acc_body = imu.acc_body;
-        out.stamp_us = imu.stamp_us;
-        out.att_valid = imu.valid;
-
-        // 姿态/角速度/加速度由 imuSample() 直接提供；这里的速度仍是仿真真值。
-        const double c = std::cos(out.rpy.z());
-        const double s = std::sin(out.rpy.z());
-        out.vel_body = Vec2(c * data_->qvel[0] + s * data_->qvel[1],
-                            -s * data_->qvel[0] + c * data_->qvel[1]);
-        out.pos_z = data_->qpos[2];
-        out.vel_valid = true;
-
-        // 旧接口暂时保留，现有步态仍按原方式使用。
-        out.yaw = out.rpy.z();
-        out.valid = true;
+        const double fraction = static_cast<double>(stamp_us - previous.stamp_us) /
+                                static_cast<double>(latest.stamp_us - previous.stamp_us);
+        JointSample sample;
+        for (int i = 0; i < latest.count; ++i) {
+            sample.q[i] = previous.q[i] + fraction * (latest.q[i] - previous.q[i]);
+            sample.dq[i] = previous.dq[i] + fraction * (latest.dq[i] - previous.dq[i]);
+            if (!std::isfinite(sample.q[i]) || !std::isfinite(sample.dq[i])) return false;
+        }
+        sample.stamp_us = stamp_us;
+        sample.count = latest.count;
+        out = sample;
         return true;
     }
 
-    bool imuSample(ImuSample& out) const override {
+    bool baseState(BaseState& out) const override {
+        out = BaseState{};
+        if (!data_ || root_qpos_adr_ < 0 || root_dof_adr_ < 0) return false;
+
+        const auto* pos = data_->qpos + root_qpos_adr_;
+        const auto* vel = data_->qvel + root_dof_adr_;
+        const Quat body_to_world(pos[3], pos[4], pos[5], pos[6]);
+        // 按自由基座的前向投影定义航向，与 IMU 安装方向无关。
+        const Vec2 heading = (body_to_world * Vec3::UnitX()).head<2>();
+        const double length = heading.norm();
+        if (!(length > 1e-12) || !std::isfinite(length)) return false;
+        const Vec2 forward = heading / length;
+
+        out.vel_body = Vec2(forward.x() * vel[0] + forward.y() * vel[1],
+                            -forward.y() * vel[0] + forward.x() * vel[1]);
+        out.pos_z = pos[2];
+        return true;
+    }
+
+    bool latest(ImuSample& out) const override {
         out = ImuSample{};
-        if (data_ == nullptr || model_ == nullptr) return false;
-        if (quat_adr_ < 0 || gyro_adr_ < 0 || acc_adr_ < 0) return false;
+        if (!data_ || quat_adr_ < 0 || gyro_adr_ < 0 || acc_adr_ < 0) return false;
 
-        const double* sd = data_->sensordata;
-        const double qw = sd[quat_adr_ + 0];
-        const double qx = sd[quat_adr_ + 1];
-        const double qy = sd[quat_adr_ + 2];
-        const double qz = sd[quat_adr_ + 3];
+        const auto* q = data_->sensordata + quat_adr_;
+        const auto* g = data_->sensordata + gyro_adr_;
+        const auto* a = data_->sensordata + acc_adr_;
+        const Quat imu_to_world(q[0], q[1], q[2], q[3]);
+        const Vec3 gyro = imu_to_body_ * Vec3(g[0], g[1], g[2]);
+        const Vec3 acc = imu_to_body_ * Vec3(a[0], a[1], a[2]);
+        const double norm = imu_to_world.norm();
+        if (!std::isfinite(norm) || norm <= 1e-12 ||
+            !gyro.allFinite() || !acc.allFinite()) {
+            return false;
+        }
 
-        out.quat = Quat(qw, qx, qy, qz).normalized();
-        out.rpy = quatToRpy(qw, qx, qy, qz);
-        out.omega_body = Vec3(sd[gyro_adr_ + 0],
-                              sd[gyro_adr_ + 1],
-                              sd[gyro_adr_ + 2]);
-        out.acc_body = Vec3(sd[acc_adr_ + 0],
-                            sd[acc_adr_ + 1],
-                            sd[acc_adr_ + 2]);
-        out.stamp_us = static_cast<uint64_t>(data_->time * 1e6);
-        out.status = 0;
+        out.quat = (imu_to_world.normalized() * imu_to_body_.conjugate()).normalized();
+        out.rpy = quatToRpy(out.quat);
+        out.omega_body = gyro;
+        out.acc_body = acc;
+        out.stamp_us = imu_stamp_us_;
         out.valid = true;
         return true;
     }
 
 private:
+    void bindImu(int base_body) {
+        const int site = mj_name2id(model_, mjOBJ_SITE, "imu_site");
+        if (site < 0 || model_->site_bodyid[site] != base_body) {
+            std::fprintf(stderr, "[sim] IMU unavailable: imu_site must be attached to the base\n");
+            return;
+        }
+
+        auto sensorId = [&](const char* name, int type, int dim) {
+            const int id = mj_name2id(model_, mjOBJ_SENSOR, name);
+            if (id < 0 || model_->sensor_type[id] != type ||
+                model_->sensor_dim[id] != dim ||
+                model_->sensor_objtype[id] != mjOBJ_SITE ||
+                model_->sensor_objid[id] != site || model_->sensor_refid[id] >= 0) {
+                std::fprintf(stderr, "[sim] IMU unavailable: missing or incompatible '%s'\n", name);
+                return -1;
+            }
+            return id;
+        };
+        const int quat = sensorId("imu_quat", mjSENS_FRAMEQUAT, 4);
+        const int gyro = sensorId("imu_gyro", mjSENS_GYRO, 3);
+        const int acc = sensorId("imu_acc", mjSENS_ACCELEROMETER, 3);
+        if (quat < 0 || gyro < 0 || acc < 0) return;
+
+        const auto* mount = model_->site_quat + 4 * site;
+        imu_to_body_ = Quat(mount[0], mount[1], mount[2], mount[3]).normalized();
+        quat_adr_ = model_->sensor_adr[quat];
+        gyro_adr_ = model_->sensor_adr[gyro];
+        acc_adr_ = model_->sensor_adr[acc];
+    }
+
 #if defined(QUADRUPED_WITH_GLFW)
     static void cursorCallback(GLFWwindow* window, double x, double y) {
         auto* self = static_cast<SimBus*>(glfwGetWindowUserPointer(window));
@@ -473,9 +530,15 @@ private:
     mjData* data_ = nullptr;
     int n_ = 0;
     int substeps_ = 1;
+    int root_qpos_adr_ = -1;
+    int root_dof_adr_ = -1;
     int quat_adr_ = -1;
     int gyro_adr_ = -1;
     int acc_adr_ = -1;
+    Quat imu_to_body_ = Quat::Identity();
+    uint64_t imu_stamp_us_ = 0;
+    JointSample previous_joints_;
+    JointSample latest_joints_;
 
     std::array<MotorConfig, kMaxMotors> cfg_{};
     std::array<int, kMaxMotors> act_{};
@@ -500,17 +563,18 @@ private:
 
 #endif // QUADRUPED_WITH_SIM
 
-std::unique_ptr<MotorBus> makeSimBus(const std::string& model_path,
-                                     double loop_hz, bool view,
-                                     double base_z) {
+SimBackend makeSimBus(const std::string& model_path, double loop_hz, bool view,
+                      double base_z) {
 #if defined(QUADRUPED_WITH_SIM)
-    return std::make_unique<SimBus>(model_path, loop_hz, view, base_z);
+    auto bus = std::make_unique<SimBus>(model_path, loop_hz, view, base_z);
+    const ImuSource* imu = bus.get();
+    return {std::move(bus), imu};
 #else
     (void)model_path;
     (void)loop_hz;
     (void)view;
     (void)base_z;
-    return nullptr;
+    return {};
 #endif
 }
 

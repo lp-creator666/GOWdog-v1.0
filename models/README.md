@@ -19,7 +19,7 @@
 - `src/config.cpp` 使用真机几何值（髋 x、脚 y 等），`robot_fixed.xml` 里大腿 body 的 jianmo 安装位置 `0.23525` 只是网格位置，不是配置零点。
 - `q=0` 是 CAD 装配姿态，不是电机上电绝对零点；M8010 单圈编码器断电后有 `2π/6.33≈56.9°` 关节角歧义，必须用 `quadruped calib` 采 `zero`。
 - `calib` 只打印 8 台 zero，不自动改配置；回填后把 `robot.calibrated` 改成 true，实机 `dog` 才允许运行。
-- `dog` 的力矩上限是 `safety.tau_dog_max_rotor`。
+- `safety.tau_dog_max_rotor` 限制 `dog` 的转子侧前馈力矩。运行 MJCF 的八个执行器以 `gear=1` 分别在关节侧限制为 ±4.0 N·m。该值来自平地仿真对照。[验证](../docs/airead/TEST_REPORT.md#当前步态的力矩限幅对照)
 
 ## 其他
 

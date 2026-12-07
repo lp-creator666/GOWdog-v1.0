@@ -177,29 +177,29 @@
   </sensor>
   <actuator>
     <motor name="FL_M1_tau" joint="FL_thigh_rear_joint" gear="1"
-           ctrllimited="true" ctrlrange="-2.5 2.5"
-           forcelimited="true" forcerange="-2.5 2.5"/>
+           ctrllimited="true" ctrlrange="-4.0 4.0"
+           forcelimited="true" forcerange="-4.0 4.0"/>
     <motor name="FL_M2_tau" joint="FL_thigh_front_joint" gear="1"
-           ctrllimited="true" ctrlrange="-2.5 2.5"
-           forcelimited="true" forcerange="-2.5 2.5"/>
+           ctrllimited="true" ctrlrange="-4.0 4.0"
+           forcelimited="true" forcerange="-4.0 4.0"/>
     <motor name="FR_M1_tau" joint="FR_thigh_rear_joint" gear="1"
-           ctrllimited="true" ctrlrange="-2.5 2.5"
-           forcelimited="true" forcerange="-2.5 2.5"/>
+           ctrllimited="true" ctrlrange="-4.0 4.0"
+           forcelimited="true" forcerange="-4.0 4.0"/>
     <motor name="FR_M2_tau" joint="FR_thigh_front_joint" gear="1"
-           ctrllimited="true" ctrlrange="-2.5 2.5"
-           forcelimited="true" forcerange="-2.5 2.5"/>
+           ctrllimited="true" ctrlrange="-4.0 4.0"
+           forcelimited="true" forcerange="-4.0 4.0"/>
     <motor name="RL_M1_tau" joint="RL_thigh_rear_joint" gear="1"
-           ctrllimited="true" ctrlrange="-2.5 2.5"
-           forcelimited="true" forcerange="-2.5 2.5"/>
+           ctrllimited="true" ctrlrange="-4.0 4.0"
+           forcelimited="true" forcerange="-4.0 4.0"/>
     <motor name="RL_M2_tau" joint="RL_thigh_front_joint" gear="1"
-           ctrllimited="true" ctrlrange="-2.5 2.5"
-           forcelimited="true" forcerange="-2.5 2.5"/>
+           ctrllimited="true" ctrlrange="-4.0 4.0"
+           forcelimited="true" forcerange="-4.0 4.0"/>
     <motor name="RR_M1_tau" joint="RR_thigh_rear_joint" gear="1"
-           ctrllimited="true" ctrlrange="-2.5 2.5"
-           forcelimited="true" forcerange="-2.5 2.5"/>
+           ctrllimited="true" ctrlrange="-4.0 4.0"
+           forcelimited="true" forcerange="-4.0 4.0"/>
     <motor name="RR_M2_tau" joint="RR_thigh_front_joint" gear="1"
-           ctrllimited="true" ctrlrange="-2.5 2.5"
-           forcelimited="true" forcerange="-2.5 2.5"/>
+           ctrllimited="true" ctrlrange="-4.0 4.0"
+           forcelimited="true" forcerange="-4.0 4.0"/>
   </actuator>
   <keyframe>
     <key name="stand"

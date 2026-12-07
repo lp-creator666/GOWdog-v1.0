@@ -27,17 +27,6 @@ inline uint64_t nowNs() {
 
 enum class LegId : uint8_t { FL = 0, FR = 1, RL = 2, RR = 3 };
 
-// 原始 IMU 采样，仿真和实机共用。
-struct ImuSample {
-    Quat quat{Quat::Identity()};     // w,x,y,z, FLU
-    Vec3 rpy{0.0, 0.0, 0.0};        // roll/pitch/yaw, rad, FLU
-    Vec3 omega_body{0.0, 0.0, 0.0}; // 机身角速度, rad/s
-    Vec3 acc_body{0.0, 0.0, 0.0};   // 机身比力, m/s^2
-    uint64_t stamp_us = 0;
-    uint16_t status = 0;
-    bool valid = false;
-};
-
 constexpr int legIndex(LegId id) { return static_cast<int>(id); }
 
 // 转子侧指令；q/dq/tau 都是转子侧。
