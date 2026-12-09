@@ -13,6 +13,14 @@ tau_joint = sign · G · tau_rotor
 tau_rotor_command = sign · tau_joint_command / G
 ```
 
+## 仿真影子估计的质心转换
+
+基座速度由 IMU 比力积分预测，水平分量用承重足的接触点速度修正。以 `r_f` 表示机身系球心，`R` 表示机身到世界，`ω_b` 和 `ω_f` 分别表示机身系角速度和世界系足球角速度。平地接触点比球心低一个半径 `a`，由 `v_contact ≈ 0` 得到基座速度观测 `−R(ṙ_f+ω_b×r_f)−ω_f×(−a e_z)`。`r_f` 由 MJCF 零位球心位置和当前五连杆角度重建。`ω_f` 由 IMU 角速度与小腿角速度合成。候选筛选仍使用配置中的足端几何，要求计划支撑且距最低脚不超过 6 mm。两拍确认额外要求上一拍也是候选。两种掩码均被评分，当前融合使用高度候选。[滚动修正验证](TEST_REPORT.md#小跑前向估速偏差与足球滚动修正)
+
+至少两条候选支撑腿时，用重建球心计算每腿的平地基座高度观测 `z_floor + a − (R r_f)_z`，按步态承重权重求平均。IMU 加速度先预测 `z` 和 `v_z`，然后用同一个高度残差校正两者。设采样周期为 `dt`，`p = exp(−dt / 0.12 s)`，高度增益为 `1 − p²`，速度增益为 `(1 − p)² / dt`，误差更新矩阵具有两个离散极点 `p`。候选不足时短时积分，平地约束至多保留 25 ms 的高度有效期。[竖直观测器](../../src/state_estimator.cpp) · [回放验证](TEST_REPORT.md#小跑竖直估计与高度闭环)
+
+用五连杆正运动学求闭环交点，由零位和当前小腿方向差得到各小腿绕机身横轴转角。按 MJCF 的质量及零位力臂计算机身系质心偏移 `r_c(q)`，用沿关节速度方向的中央差分计算 `ṙ_c`。设 `R` 为机身到世界，`ω` 为机身系角速度，则 `p_c=p_b+Rr_c`，`v_c=v_b+R(ṙ_c+ω×r_c)`。影子模式的 `p_b` 水平分量从启动点积分，z 由平地高度约束得到。当前模型的 IMU 安装点在基座原点。[状态估计代码](../../src/state_estimator.cpp) · [对照验证](TEST_REPORT.md#仿真状态估计影子验证)
+
 ## 仿真 IMU 与关节时间对齐
 
 设上一帧和当前帧的关节观测时刻为 `t0`、`t1`，IMU 采样时刻为 `t`。三者均使用 MuJoCo 物理时钟。若 `t0 ≤ t ≤ t1` 且 `t1 > t0`，用权重 `w = (t − t0) / (t1 − t0)` 分别插值八个主动关节的角度和角速度。插值在关节侧完成，直接使用仿真连续角度和 rad/s 角速度。
@@ -25,6 +33,16 @@ tau_rotor_command = sign · tau_joint_command / G
 - `Leg::ik` 用髋、目标足端的两圆求后膝，再恢复 C，以髋和 C 求前膝。两个交点按 `ik_branch` 选定。代码使用 `axis_sign` 处理几何角方向，前节的 `sign` 处理转子和关节方向。
 - `Leg::jacobian` 对闭链两条定长约束求导，求出 C 的移动，再映射到足端，得到 `foot_vel=J·dq`。构成约束的两向量叉积绝对值不大于 10⁻⁹ 时返回失败，主循环的退化行为见已知问题。[FK 与 IK](../../src/kinematics.cpp#L38) · [雅可比](../../src/kinematics.cpp#L84) · [失效行为](KNOWN_ISSUES.md)
 
+## 纵向支撑力 MPC
+
+`makeStep` 定义 `x = [px, pz, pitch, vx, vz, wy]`，输入是预测坐标系中的地面反力，每足取 `[Fx, Fz]`，腿序 FL、FR、RL、RR。离散化在一步内固定力臂、俯仰惯量和输入。`buildPrediction` 递推得到 `X = freeState + forceMap * U`，其中 `freeState` 包含当前状态和重力。`StageReference::nextState` 以 `x1` 起排，`StageReference::force` 以 `u0` 起排。[接口](../../include/mpc.hpp) · [预测实现](../../src/mpc.cpp)
+
+`buildQp` 使用状态跟踪误差和相对参考支撑力的二次代价。每步分别约束不承重脚的两维力为零、承重脚的法向力和摩擦，以及含 `torqueBias` 的两关节总力矩。关节力矩边界由调用方按关节侧单位传入。`groundReactionToTorque` 先把反力转到机身平面并取反，再乘 `Jᵀ`，沿用现有腿力矩符号。[QP 实现](../../src/mpc.cpp) · [站立构型](TEST_REPORT.md#mpc-接触与力矩离线验算)
+
+常规构建包含预测和 QP 组装。安装 OSQP 1.x 后用 `-DQUADRUPED_BUILD_MPC_SOLVER=ON -DCMAKE_PREFIX_PATH=/path/to/osqp` 开启求解器及仿真站立模式。适配器每次调用建立工作区，并核对状态和约束残差。[构建](../../CMakeLists.txt) · [离线验证](TEST_REPORT.md#多步预测与-qp-离线验证)
+
+四足 MPC 站立先用原控制落地 1 s，再锁定质心前后位置和高度。当前每 20 ms 求解一次，预测 8 步，四脚法向力都超过 5 N 时采用四足支撑。首步在目标函数中增加横滚力矩跟踪项，使用各脚横向力臂乘竖直力，目标来自横滚角和角速度反馈。站高用有界积分修正简化模型的静差。每 5 ms 更新腿雅可比和力矩映射，在接触失效、求解失败或总力矩不可用时回退到原站立控制。[站立控制器](../../src/mpc_stand.cpp) · [仿真回归](TEST_REPORT.md#mujoco-同步真值与-mpc-站立闭环)
+
 ## 站立、相位与轨迹
 
 | 生效参数 | 数值 |
@@ -32,9 +50,9 @@ tau_rotor_command = sign · tau_joint_command / G
 | 质量、名义站高、控制目标 | 9.6 kg，0.2253 m，200 Hz |
 | 站立、摆动、每段四脚重叠 | 1.0 s，0.09 s，0.17 s |
 | 整周期、支撑时长、支撑占空比 d | 0.52 s，0.43 s，约 0.827 |
-| 前向速度参考 | `v_ref=0.12 m/s`。实际迈步距离由落点和当前足端共同决定。 |
+| 前向速度参考 | 默认 `v_ref=0.12 m/s`，仿真小跑可用 `--sim-speed` 覆盖。实际迈步距离由落点和当前足端共同决定。 |
 | 摆动抬高量 | 0.025 m |
-| 支撑 Kp、Kd | (118,448.4)，(35,26) |
+| 支撑 Kp、Kd | (118,448.4)，(45,30) |
 | 摆动 Kp、Kd | (354,531)，(11.8,17.7) |
 
 `makeConfig()` 先由 `t_stance = t_swing + 2 × t_overlap` 得到单腿支撑时间，再以 `period = t_stance + t_swing` 和 `duty = t_stance / period` 派生整周期和占空比。[参数推导](../../src/config.cpp#L113)

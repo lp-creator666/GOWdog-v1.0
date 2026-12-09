@@ -13,6 +13,8 @@
 namespace quadruped {
 
 class ImuSource;
+struct StateEstimatorModel;
+struct StateEstimatorTruth;
 
 struct BusStats {
     uint64_t exchanges = 0;
@@ -34,7 +36,23 @@ struct BusLimits {
 // 仿真基座真值，用于诊断。
 struct BaseState {
     Vec2 vel_body = Vec2::Zero();  // 按基座航向投影的水平速度 (vx, vy)
+    Vec2 pos_world = Vec2::Zero(); // 世界坐标水平位置
     double pos_z = 0.0;
+};
+
+// 同一仿真时刻的质心、姿态和足地接触。向量均用世界坐标。
+struct StandObservation {
+    Vec3 com = Vec3::Zero();
+    Vec3 basePosition = Vec3::Zero();
+    Vec3 comVelocity = Vec3::Zero();
+    Quat bodyToWorld = Quat::Identity();
+    Vec3 angularVelocity = Vec3::Zero();
+    std::array<Vec3, kMaxLegs> contactPoint;
+    std::array<Vec3, kMaxLegs> footCenter;
+    std::array<double, kMaxLegs> normalForce{};
+    uint64_t stampUs = 0;
+    double appliedTorqueMax = 0.0;
+    double groundHeight = 0.0;
 };
 
 // 主动关节观测，按电机配置顺序排列。角度为 rad，角速度为 rad/s。
@@ -57,6 +75,10 @@ public:
 
 
     virtual bool baseState(BaseState&) const { return false; }
+    virtual uint64_t simulationStampUs() const { return 0; }
+    virtual bool standObservation(StandObservation&) { return false; }
+    virtual bool configureStateShadow(StateEstimatorModel&) { return false; }
+    virtual bool stateShadowTruth(StateEstimatorTruth&) const { return false; }
     // 使用与 IMU 相同的采样时基。没有覆盖该时刻的反馈时清空输出。
     virtual bool jointSampleAt(uint64_t, JointSample& out) const {
         out = JointSample{};

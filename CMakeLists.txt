@@ -9,6 +9,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(QUADRUPED_BUILD_HW  "Build Unitree hardware backend" ON)
 option(QUADRUPED_BUILD_SIM "Build MuJoCo simulation backend" ON)
+option(QUADRUPED_BUILD_MPC_SOLVER "Build the MPC solver and simulation modes with OSQP 1.x" OFF)
 
 find_package(Threads REQUIRED)
 find_package(Eigen3 REQUIRED)
@@ -20,6 +21,9 @@ add_executable(quadruped
   src/kinematics.cpp
   src/planner.cpp
   src/controller.cpp
+  src/state_estimator.cpp
+  src/mpc.cpp
+  src/mpc_osqp.cpp
   src/main.cpp
 )
 target_include_directories(quadruped PRIVATE
@@ -28,6 +32,17 @@ target_include_directories(quadruped PRIVATE
 )
 target_link_libraries(quadruped PRIVATE Threads::Threads Eigen3::Eigen)
 target_compile_options(quadruped PRIVATE -Wall -Wextra -Wpedantic)
+
+if(QUADRUPED_BUILD_MPC_SOLVER)
+  find_package(osqp CONFIG REQUIRED)
+  target_sources(quadruped PRIVATE src/mpc_stand.cpp src/mpc_trot.cpp)
+  target_compile_definitions(quadruped PRIVATE QUADRUPED_WITH_OSQP=1)
+  if(TARGET osqp::osqpstatic)
+    target_link_libraries(quadruped PRIVATE osqp::osqpstatic)
+  else()
+    target_link_libraries(quadruped PRIVATE osqp::osqp)
+  endif()
+endif()
 
 # Unitree SDK：只有 unitree_bus.cpp 包含它。
 set(UNITREE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/unitree")

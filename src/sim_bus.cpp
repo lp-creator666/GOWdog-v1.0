@@ -1,5 +1,6 @@
 #include "bus.hpp"
 #include "imu.hpp"
+#include "state_estimator.hpp"
 
 #include <algorithm>
 #include <array>
@@ -10,6 +11,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 
 #if defined(QUADRUPED_WITH_SIM)
@@ -103,7 +105,8 @@ public:
         }
         root_qpos_adr_ = model_->jnt_qposadr[root];
         root_dof_adr_ = model_->jnt_dofadr[root];
-        bindImu(model_->jnt_bodyid[root]);
+        root_body_ = model_->jnt_bodyid[root];
+        bindImu(root_body_);
 
         // 仿真模型的 base 为自由关节，从站立高度开始。
         for (int i = 0; i < n; ++i) {
@@ -182,6 +185,10 @@ public:
 
     void close() override {
         closeViewer();
+        if (snapshot_ != nullptr) {
+            mj_deleteData(snapshot_);
+            snapshot_ = nullptr;
+        }
         if (data_ != nullptr) {
             mj_deleteData(data_);
             data_ = nullptr;
@@ -191,6 +198,8 @@ public:
             model_ = nullptr;
         }
         n_ = 0;
+        floor_ = -1;
+        shadowEnabled_ = false;
         substeps_ = 1;
         root_qpos_adr_ = -1;
         root_dof_adr_ = -1;
@@ -260,8 +269,24 @@ public:
                 data_->ctrl[act] = tau_joint;
             }
             // 当前模型的 IMU 读数来自最后一个子步积分前。
-            if (s == substeps_ - 1) imu_stamp_us_ = simStampUs(data_->time);
+            if (s == substeps_ - 1) {
+                imu_stamp_us_ = simStampUs(data_->time);
+                if (shadowEnabled_) {
+                    const auto* q = data_->qpos + root_qpos_adr_;
+                    shadowTruth_.basePosition = Eigen::Map<const Vec3>(q);
+                    shadowTruth_.bodyToWorld = Quat(q[3], q[4], q[5], q[6]);
+                    shadowTruth_.baseVelocity = Eigen::Map<const Vec3>(data_->qvel + root_dof_adr_);
+                }
+            }
             mj_step(model_, data_);
+        }
+        if (shadowEnabled_) {
+            // 最后一子步的力与运动学缓存对应积分前的 IMU 样本。
+            mj_subtreeVel(model_, data_);
+            shadowTruth_.stampUs = imu_stamp_us_;
+            shadowTruth_.com = Eigen::Map<const Vec3>(data_->subtree_com + 3 * root_body_);
+            shadowTruth_.comVelocity = Eigen::Map<const Vec3>(data_->subtree_linvel + 3 * root_body_);
+            readFootForces(data_, shadowTruth_.normalForce);
         }
 
         previous_joints_ = latest_joints_;
@@ -321,6 +346,8 @@ public:
         return true;
     }
 
+    uint64_t simulationStampUs() const override { return latest_joints_.stamp_us; }
+
     bool baseState(BaseState& out) const override {
         out = BaseState{};
         if (!data_ || root_qpos_adr_ < 0 || root_dof_adr_ < 0) return false;
@@ -336,8 +363,98 @@ public:
 
         out.vel_body = Vec2(forward.x() * vel[0] + forward.y() * vel[1],
                             -forward.y() * vel[0] + forward.x() * vel[1]);
+        out.pos_world = Vec2(pos[0], pos[1]);
         out.pos_z = pos[2];
         return true;
+    }
+
+    bool configureStateShadow(StateEstimatorModel& out) override {
+        if (!data_ || n_ != kMaxMotors || quat_adr_ < 0 || !bindGround()) return false;
+        const int imuSite = mj_name2id(model_, mjOBJ_SITE, "imu_site");
+        if (!Eigen::Map<const Vec3>(model_->site_pos + 3 * imuSite).isZero(1e-9)) return false;
+
+        // 仅从 MJCF 零位几何读取质量和力臂，工作时由同步主动关节反解闭链。
+        std::unique_ptr<mjData, decltype(&mj_deleteData)> nominal(mj_makeData(model_), mj_deleteData);
+        if (!nominal) return false;
+        auto* root = nominal->qpos + root_qpos_adr_;
+        std::fill_n(root, 7, 0.0);
+        root[3] = 1.0;
+        mj_kinematics(model_, nominal.get());
+        out.baseCenter = Eigen::Map<const Vec3>(nominal->xipos + 3 * root_body_);
+        out.baseMass = model_->body_mass[root_body_];
+        out.totalMass = model_->body_subtreemass[root_body_];
+        out.groundHeight = nominal->geom_xpos[3 * floor_ + 2];
+        double mass = out.baseMass;
+        for (int i = 0; i < kMaxLegs; ++i) {
+            out.footRadius[i] = model_->geom_size[3 * foot_geoms_[i]];
+            for (int j = 0; j < kDofPerLeg; ++j) {
+                const int active = model_->actuator_trnid[2 * act_[i * kDofPerLeg + j]];
+                const std::string passiveName = std::string(kLegNames[i]) + (j == 0 ? "_calf_rear_joint" : "_calf_front_joint");
+                const int passive = mj_name2id(model_, mjOBJ_JOINT, passiveName.c_str());
+                if (passive < 0) return false;
+                const int thigh = model_->jnt_bodyid[active], calf = model_->jnt_bodyid[passive];
+                if (model_->body_parentid[calf] != thigh) return false;
+                const Vec3 hip = Eigen::Map<const Vec3>(nominal->xanchor + 3 * active);
+                const Vec3 knee = Eigen::Map<const Vec3>(nominal->xanchor + 3 * passive);
+                out.branches[i][j] = {hip, knee - hip,
+                    Eigen::Map<const Vec3>(nominal->xipos + 3 * thigh) - hip,
+                    Eigen::Map<const Vec3>(nominal->xipos + 3 * calf) - knee,
+                    model_->body_mass[thigh], model_->body_mass[calf]};
+                if (j == 0) {
+                    const int foot = foot_geoms_[i];
+                    if (model_->geom_bodyid[foot] != calf || model_->geom_type[foot] != mjGEOM_SPHERE) return false;
+                    out.footFromRearKnee[i] = Eigen::Map<const Vec3>(nominal->geom_xpos + 3 * foot) - knee;
+                }
+                mass += model_->body_mass[thigh] + model_->body_mass[calf];
+            }
+        }
+        shadowEnabled_ = std::abs(mass - out.totalMass) < 1e-8 && out.totalMass > 0.0;
+        return shadowEnabled_;
+    }
+
+    bool stateShadowTruth(StateEstimatorTruth& out) const override {
+        if (!shadowEnabled_ || shadowTruth_.stampUs == 0) return false;
+        out = shadowTruth_;
+        return true;
+    }
+
+    bool standObservation(StandObservation& out) override {
+        if (!data_ || n_ != kMaxMotors) return false;
+        if (!snapshot_) {
+            if (!bindGround()) return false;
+            snapshot_ = mj_makeData(model_);
+            if (!snapshot_) return false;
+            state_buffer_.resize(mj_stateSize(model_, mjSTATE_INTEGRATION));
+        }
+
+        // mj_step 积分后的 qpos 和上一步求出的接触不能混用。
+        mj_getState(model_, data_, state_buffer_.data(), mjSTATE_INTEGRATION);
+        mj_setState(model_, snapshot_, state_buffer_.data(), mjSTATE_INTEGRATION);
+        mj_forward(model_, snapshot_);
+        mj_subtreeVel(model_, snapshot_);
+        const mjData* sample = snapshot_;
+        out.stampUs = simStampUs(sample->time);
+        out.com = Eigen::Map<const Vec3>(sample->subtree_com + 3 * root_body_);
+        out.basePosition = Eigen::Map<const Vec3>(sample->xpos + 3 * root_body_);
+        out.comVelocity = Eigen::Map<const Vec3>(sample->subtree_linvel + 3 * root_body_);
+        const auto* q = sample->xquat + 4 * root_body_;
+        out.bodyToWorld = Quat(q[0], q[1], q[2], q[3]);
+        mjtNum velocity[6];
+        mj_objectVelocity(model_, sample, mjOBJ_BODY, root_body_, velocity, 0);
+        out.angularVelocity = Eigen::Map<const Vec3>(velocity);
+
+        out.groundHeight = sample->geom_xpos[3 * floor_ + 2];
+        for (int leg = 0; leg < kMaxLegs; ++leg) {
+            out.footCenter[leg] = Eigen::Map<const Vec3>(sample->geom_xpos + 3 * foot_geoms_[leg]);
+        }
+        readFootForces(sample, out.normalForce, &out.contactPoint);
+        out.appliedTorqueMax = 0.0;
+        for (int i = 0; i < n_; ++i) {
+            out.appliedTorqueMax = std::max(out.appliedTorqueMax,
+                                           std::abs(sample->qfrc_actuator[dof_adr_[i]]));
+        }
+        return out.com.allFinite() && out.comVelocity.allFinite() &&
+               out.bodyToWorld.coeffs().allFinite() && out.angularVelocity.allFinite();
     }
 
     bool latest(ImuSample& out) const override {
@@ -366,6 +483,43 @@ public:
     }
 
 private:
+    bool bindGround() {
+        const int floor = mj_name2id(model_, mjOBJ_GEOM, "floor");
+        if (floor < 0) return false;
+        for (int leg = 0; leg < kMaxLegs; ++leg) {
+            const std::string name = std::string(kLegNames[leg]) + "_foot";
+            foot_geoms_[leg] = mj_name2id(model_, mjOBJ_GEOM, name.c_str());
+            if (foot_geoms_[leg] < 0) return false;
+        }
+        floor_ = floor;
+        return true;
+    }
+
+    void readFootForces(const mjData* sample, std::array<double, kMaxLegs>& normal,
+                        std::array<Vec3, kMaxLegs>* points = nullptr) const {
+        normal.fill(0.0);
+        if (points) points->fill(Vec3::Zero());
+        for (int i = 0; i < sample->ncon; ++i) {
+            const auto& contact = sample->contact[i];
+            if (contact.efc_address < 0) continue;
+            const int foot = contact.geom[0] == floor_ ? contact.geom[1] :
+                             contact.geom[1] == floor_ ? contact.geom[0] : -1;
+            if (foot < 0) continue;
+            const auto it = std::find(foot_geoms_.begin(), foot_geoms_.end(), foot);
+            if (it == foot_geoms_.end()) continue;
+            const auto leg = it - foot_geoms_.begin();
+            mjtNum force[6];
+            mj_contactForce(model_, sample, i, force);
+            normal[leg] += force[0];
+            if (points) (*points)[leg] += force[0] * Eigen::Map<const Vec3>(contact.pos);
+        }
+        if (points) {
+            for (int leg = 0; leg < kMaxLegs; ++leg) {
+                if (normal[leg] > 0.0) (*points)[leg] /= normal[leg];
+            }
+        }
+    }
+
     void bindImu(int base_body) {
         const int site = mj_name2id(model_, mjOBJ_SITE, "imu_site");
         if (site < 0 || model_->site_bodyid[site] != base_body) {
@@ -487,10 +641,14 @@ private:
 
     void renderViewer() {
         if (window_ == nullptr) return;
+        glfwPollEvents();
         if (glfwWindowShouldClose(window_) != 0) {
             closeViewer();
             return;
         }
+        const auto now = std::chrono::steady_clock::now();
+        if (now < nextFrame_) return;
+        nextFrame_ = now + std::chrono::milliseconds(33);
         glfwMakeContextCurrent(window_);
         int width = 0;
         int height = 0;
@@ -500,7 +658,6 @@ private:
         mjrRect viewport{0, 0, width, height};
         mjr_render(viewport, &scn_, &con_);
         glfwSwapBuffers(window_);
-        glfwPollEvents();
     }
 #else
     bool initViewer() {
@@ -528,10 +685,15 @@ private:
     double base_z_ = 0.0;
     mjModel* model_ = nullptr;
     mjData* data_ = nullptr;
+    mjData* snapshot_ = nullptr;
+    std::vector<mjtNum> state_buffer_;
     int n_ = 0;
     int substeps_ = 1;
     int root_qpos_adr_ = -1;
     int root_dof_adr_ = -1;
+    int root_body_ = -1;
+    int floor_ = -1;
+    std::array<int, kMaxLegs> foot_geoms_{};
     int quat_adr_ = -1;
     int gyro_adr_ = -1;
     int acc_adr_ = -1;
@@ -539,6 +701,8 @@ private:
     uint64_t imu_stamp_us_ = 0;
     JointSample previous_joints_;
     JointSample latest_joints_;
+    bool shadowEnabled_ = false;
+    StateEstimatorTruth shadowTruth_;
 
     std::array<MotorConfig, kMaxMotors> cfg_{};
     std::array<int, kMaxMotors> act_{};
@@ -548,6 +712,7 @@ private:
 
 #if defined(QUADRUPED_WITH_GLFW)
     GLFWwindow* window_ = nullptr;
+    std::chrono::steady_clock::time_point nextFrame_{};
     bool glfw_initialized_ = false;
     bool scene_made_ = false;
     bool context_made_ = false;
